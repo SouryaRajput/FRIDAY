@@ -39,7 +39,7 @@ class LeadGenAgent:
         print(f"[LeadGen] Searching for: '{query}'")
         
         encoded_query = urllib.parse.quote_plus(query)
-        url = f"https://www.google.com/search?q={encoded_query}"
+        url = f"https://duckduckgo.com/?q={encoded_query}"
         
         raw_text = self.extract_text_with_playwright(url)
         

@@ -31,7 +31,9 @@ class ProfilerAgent:
         
         prompt = f"""
         Analyze this SaaS project's README and generate a marketing profile.
-        Keep search queries simple and broad so they actually return results on Google. DO NOT use complex booleans. Example: 'inventory sync problem reddit' or 'shopify WooCommerce sync issue'
+        You must generate search queries that exclusively target recognized social platforms. 
+        Append `(site:reddit.com OR site:twitter.com OR site:linkedin.com)` to EVERY query.
+        Keep the keyword portion simple. Example: 'inventory sync problem (site:reddit.com OR site:twitter.com OR site:linkedin.com)'
         
         README:
         {context}

@@ -548,6 +548,96 @@
       "value": "Context tags: chemistry, oxidation states, sulfur trioxide",
       "timestamp": 1780660647.58372,
       "importance": 1.0
+    },
+    "A black hole is a region in space where gravity is so strong that nothing, not even light, can escape.": {
+      "value": "Context tags: black holes, astronomy, physics",
+      "timestamp": 1780674013.3935418,
+      "importance": 1.0
+    },
+    "Black holes are formed when a massive star collapses in on itself.": {
+      "value": "Context tags: black holes, astronomy, physics",
+      "timestamp": 1780674013.3989382,
+      "importance": 1.0
+    },
+    "Black holes warp space and time around them.": {
+      "value": "Context tags: black holes, astronomy, physics",
+      "timestamp": 1780674013.4026859,
+      "importance": 1.0
+    },
+    "The user initially tried to define a black hole.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities",
+      "timestamp": 1780674137.054773,
+      "importance": 1.0
+    },
+    "The assistant mentioned a previous discussion about black holes, white holes, and wormholes.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities",
+      "timestamp": 1780674137.057755,
+      "importance": 1.0
+    },
+    "The user asked about the 'owner' in relation to emails, but the assistant needed clarification.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities",
+      "timestamp": 1780674137.0640142,
+      "importance": 1.0
+    },
+    "The user asked for the capital of Patna.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities",
+      "timestamp": 1780674137.0687559,
+      "importance": 1.0
+    },
+    "The user initially tried to define a black hole, which the assistant recognized as a quote.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities, identity",
+      "timestamp": 1780674137.487374,
+      "importance": 1.0
+    },
+    "The user asked about the 'owner' in relation to emails, but the assistant needed more context.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities, identity",
+      "timestamp": 1780674137.491945,
+      "importance": 1.0
+    },
+    "The user mistakenly called the assistant 'Jarvis'.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities, identity",
+      "timestamp": 1780674137.4999812,
+      "importance": 1.0
+    },
+    "The assistant identified itself as 'ORION'.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities, identity",
+      "timestamp": 1780674137.503497,
+      "importance": 1.0
+    },
+    "The assistant correctly stated that Patna is the capital of Bihar.": {
+      "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities, identity",
+      "timestamp": 1780674137.506455,
+      "importance": 1.0
+    },
+    "The user previously mistook ORION for Jarvis.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+      "timestamp": 1780674182.014718,
+      "importance": 1.0
+    },
+    "ORION confirmed its identity.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+      "timestamp": 1780674182.020264,
+      "importance": 1.0
+    },
+    "ORION correctly identified Patna as the capital of Bihar.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+      "timestamp": 1780674182.0239859,
+      "importance": 1.0
+    },
+    "The user suggested testing for unexpected scenarios.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+      "timestamp": 1780674182.027104,
+      "importance": 1.0
+    },
+    "ORION offered to add test cases to a test plan.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+      "timestamp": 1780674182.031544,
+      "importance": 1.0
+    },
+    "ORION correctly identified Narendra Modi as the Prime Minister of India.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+      "timestamp": 1780674182.040376,
+      "importance": 1.0
     }
   }
 }

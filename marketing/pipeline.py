@@ -6,6 +6,7 @@ from marketing.lead_gen import LeadGenAgent
 from marketing.copywriter import CopywriterAgent
 from marketing.followup import FollowUpAgent
 from marketing.database import add_lead
+from agents.background import BackgroundManager
 
 def run_pipeline(project_path: str, run_followups: bool, speak_fn=None):
     def _speak(msg):
@@ -75,19 +76,47 @@ def run_pipeline(project_path: str, run_followups: bool, speak_fn=None):
         print(f"✉️ DRAFT MESSAGE:\n{draft['message']}")
         print("---------------------------------------------------------")
         
-        _speak(f"I drafted a message for {lead['author']}. Should I send it?")
-        response = input(f"ORION: Send message to {lead['author']}? (y/n/skip): ")
+        question = f"I drafted a message for {lead['author']}. Should I send it?"
+        response = BackgroundManager.request_input(question)
         
-        if response.lower().strip() == 'y':
-            print(f"[Action Engine] Simulating click and typing message...")
+        if response and ('yes' in response.lower() or 'send' in response.lower() or 'sure' in response.lower() or 'yep' in response.lower() or 'yeah' in response.lower()):
+            print(f"[Action Engine] Launching physical execution...")
+            _speak("Opening your persistent Chrome profile. I will copy the message to your clipboard. Just hit paste and send!")
+            
+            import subprocess
+            import os
+            from playwright.sync_api import sync_playwright
+            
+            # Copy to macOS clipboard
+            process = subprocess.Popen('pbcopy', env={'LANG': 'en_US.UTF-8'}, stdin=subprocess.PIPE)
+            process.communicate(draft['message'].encode('utf-8'))
+            
+            # Open persistent browser
+            profile_dir = os.path.abspath("marketing/chrome_profile")
+            with sync_playwright() as p:
+                browser = p.chromium.launch_persistent_context(
+                    user_data_dir=profile_dir,
+                    headless=False
+                )
+                page = browser.new_page()
+                
+                # Assume Reddit for now since we added it to search
+                clean_author = lead['author'].replace("u/", "")
+                url = f"https://www.reddit.com/user/{clean_author}"
+                
+                page.goto(url)
+                _speak("The profile is open. The message is in your clipboard. Press Command V to paste it.")
+                page.wait_for_timeout(15000) # Give them 15 seconds to interact
+                browser.close()
+            
             add_lead(author=lead['author'], platform="Google/Reddit", post_text=lead['post_text'], message=draft['message'])
             print(f"✅ Message Sent! {lead['author']} added to CRM.")
-            _speak("Message sent successfully. Moving to the next prospect.")
-        elif response.lower().strip() == 'skip':
+            _speak("Moving to the next prospect.")
+        elif response and ('skip' in response.lower() or 'no' in response.lower()):
             print("⏭️ Skipped.")
             _speak("Skipped. Moving to the next.")
         else:
-            print("⏹️ Outreach aborted by user.")
+            print(f"⏹️ User responded with: {response}. Aborting.")
             _speak("Outreach aborted.")
             break
 
