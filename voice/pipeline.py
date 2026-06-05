@@ -192,6 +192,27 @@ def handle_speech_recognized(text):
             sm.transition(AgentState.LISTENING)
         return
 
+    # 1.5. Marketing Pipeline Trigger
+    marketing_triggers = ["run the marketing pipeline", "find clients for my project", "find clients", "run lead gen"]
+    if any(t in text.lower() for t in marketing_triggers):
+        speech_queue.put("Initializing Autonomous Client Acquisition Pipeline. Firing up the profiling engine now.")
+        
+        def _run_marketing():
+            try:
+                import os
+                from marketing.pipeline import run_pipeline
+                target_dir = os.getcwd()
+                run_pipeline(target_dir, run_followups=False, speak_fn=lambda msg: speech_queue.put(msg))
+            except Exception as e:
+                print(f"[MARKETING ERROR] {e}")
+                speech_queue.put("Sorry, I encountered an error running the marketing pipeline.")
+            finally:
+                # Ensure we return to listening mode when the pipeline finishes
+                sm.transition(AgentState.LISTENING)
+                
+        threading.Thread(target=_run_marketing, daemon=True, name="marketing-pipeline").start()
+        return
+
     # 2. Intent Router (Keyword Heuristic to save 1000ms)
     # Only run the heavy LLM intent router if trigger words are present
     trigger_words = [
@@ -324,6 +345,18 @@ def handle_intent(data):
             
         # Put ORION to sleep immediately after speaking this so he doesn't hear the GUI
         sm.handoff_to_sleep = True
+        return
+
+    elif intent == "jee_practice":
+        speech_queue.put("Launching the JEE Practice Arena. Good luck with your studies!")
+        import subprocess
+        import os
+        workspace_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            subprocess.Popen(["python3", "practice_area/launch.py"], cwd=workspace_dir)
+        except Exception as e:
+            print(f"Failed to launch JEE Practice Arena: {e}")
+            speech_queue.put("I couldn't launch the Practice Arena.")
         return
 
     elif intent == "web_search":

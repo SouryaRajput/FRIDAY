@@ -408,6 +408,146 @@
       "value": "Context tags: typing websites, MonkeyType, Uno strategy",
       "timestamp": 1780488872.1013079,
       "importance": 1.0
+    },
+    "Dopamine, oxytocin, vasopressin, serotonin, and adrenaline are key hormones/neurotransmitters involved in the feeling of love.": {
+      "value": "Context tags: love, hormones, neurotransmitters, Helen Fisher, Robert Sapolsky, wormholes, Albert Einstein, Nathan Rosen",
+      "timestamp": 1780587823.9400508,
+      "importance": 1.0
+    },
+    "Helen Fisher proposed the role of these hormones/neurotransmitters in love in her 1992 book 'Anatomy of Love'.": {
+      "value": "Context tags: love, hormones, neurotransmitters, Helen Fisher, Robert Sapolsky, wormholes, Albert Einstein, Nathan Rosen",
+      "timestamp": 1780587823.94347,
+      "importance": 1.0
+    },
+    "Robert Sapolsky has researched oxytocin and vasopressin's role in attachment.": {
+      "value": "Context tags: love, hormones, neurotransmitters, Helen Fisher, Robert Sapolsky, wormholes, Albert Einstein, Nathan Rosen",
+      "timestamp": 1780587823.946089,
+      "importance": 1.0
+    },
+    "Albert Einstein and Nathan Rosen proposed the idea of a wormhole in 1935 in their paper 'The Particle Problem in the General Theory of Relativity'.": {
+      "value": "Context tags: love, hormones, neurotransmitters, Helen Fisher, Robert Sapolsky, wormholes, Albert Einstein, Nathan Rosen",
+      "timestamp": 1780587823.949159,
+      "importance": 1.0
+    },
+    "Dopamine, oxytocin, vasopressin, serotonin, and adrenaline are involved in the feeling of love.": {
+      "value": "Context tags: hormones, neurotransmitters, love, Helen Fisher, Robert Sapolsky",
+      "timestamp": 1780587823.9633138,
+      "importance": 1.0
+    },
+    "Helen Fisher proposed the idea of the role of these hormones and neurotransmitters in love in her 1992 book \"Anatomy of Love\".": {
+      "value": "Context tags: hormones, neurotransmitters, love, Helen Fisher, Robert Sapolsky",
+      "timestamp": 1780587823.966352,
+      "importance": 1.0
+    },
+    "Robert Sapolsky has researched the role of oxytocin and vasopressin in attachment.": {
+      "value": "Context tags: hormones, neurotransmitters, love, Helen Fisher, Robert Sapolsky",
+      "timestamp": 1780587823.969737,
+      "importance": 1.0
+    },
+    "User has new emails from GitHub, Stack Overflow, and a friend.": {
+      "value": "Context tags: email, black holes",
+      "timestamp": 1780659966.623929,
+      "importance": 1.0
+    },
+    "User asked for a definition of a black hole.": {
+      "value": "Context tags: email, black holes",
+      "timestamp": 1780659966.627834,
+      "importance": 1.0
+    },
+    "The user has new emails from GitHub, Stack Overflow, a friend (coffee invitation), and a coding community (machine learning discussion).": {
+      "value": "Context tags: email check, black holes, GitHub notifications, Stack Overflow notifications, social plans, coding community",
+      "timestamp": 1780659969.5878441,
+      "importance": 1.0
+    },
+    "The assistant explained what a black hole is: a region in space with immense gravitational pull where nothing, not even light, can escape, formed from a collapsed massive star.": {
+      "value": "Context tags: email check, black holes, GitHub notifications, Stack Overflow notifications, social plans, coding community",
+      "timestamp": 1780659969.590306,
+      "importance": 1.0
+    },
+    "The user has emails from GitHub, a friend, and a coding community (machine learning discussion).": {
+      "value": "Context tags: email, project clients, oxidation number, sulfur, SO4",
+      "timestamp": 1780660607.040887,
+      "importance": 1.0
+    },
+    "The user has emails from potential clients (startup for web app, small business for mobile app) and an existing client (project timeline).": {
+      "value": "Context tags: email, project clients, oxidation number, sulfur, SO4",
+      "timestamp": 1780660607.044538,
+      "importance": 1.0
+    },
+    "The oxidation number of elemental sulfur (S) is 0.": {
+      "value": "Context tags: email, project clients, oxidation number, sulfur, SO4",
+      "timestamp": 1780660607.046332,
+      "importance": 1.0
+    },
+    "The oxidation number of sulfur in H2SO4 is +6.": {
+      "value": "Context tags: email, project clients, oxidation number, sulfur, SO4",
+      "timestamp": 1780660607.048245,
+      "importance": 1.0
+    },
+    "The oxidation number of sulfur in SO4 (sulfate ion) is +6.": {
+      "value": "Context tags: email, project clients, oxidation number, sulfur, SO4",
+      "timestamp": 1780660607.049854,
+      "importance": 1.0
+    },
+    "The user has emails from GitHub (new update), a friend (coffee), and a coding community (machine learning discussion invitation).": {
+      "value": "Context tags: email, GitHub, coffee, coding community, machine learning, clients, web app, mobile app development, project timeline, oxidation number, sulfur, SO4",
+      "timestamp": 1780660607.138782,
+      "importance": 1.0
+    },
+    "The user has emails from potential clients for a project (startup for web app, small business for mobile app) and an existing client (project timeline inquiry).": {
+      "value": "Context tags: email, GitHub, coffee, coding community, machine learning, clients, web app, mobile app development, project timeline, oxidation number, sulfur, SO4",
+      "timestamp": 1780660607.142368,
+      "importance": 1.0
+    },
+    "The user received emails from GitHub, a friend (coffee invitation), and a coding community (machine learning discussion).": {
+      "value": "Context tags: email updates, client communication, chemistry, oxidation numbers",
+      "timestamp": 1780660608.519063,
+      "importance": 1.0
+    },
+    "The user has emails from potential clients for a custom web app and mobile app development.": {
+      "value": "Context tags: email updates, client communication, chemistry, oxidation numbers",
+      "timestamp": 1780660608.5232482,
+      "importance": 1.0
+    },
+    "There is an email from an existing client inquiring about the project timeline.": {
+      "value": "Context tags: email updates, client communication, chemistry, oxidation numbers",
+      "timestamp": 1780660608.527207,
+      "importance": 1.0
+    },
+    "The user asked for the oxidation state of sulfur in SO3.": {
+      "value": "Context tags: chemistry, oxidation states, sulfur trioxide (SO3)",
+      "timestamp": 1780660647.07515,
+      "importance": 1.0
+    },
+    "The assistant initially incorrectly stated the oxidation state as +6.": {
+      "value": "Context tags: chemistry, oxidation states, sulfur trioxide (SO3)",
+      "timestamp": 1780660647.0785038,
+      "importance": 1.0
+    },
+    "The assistant then corrected itself, stating the oxidation state is +4.": {
+      "value": "Context tags: chemistry, oxidation states, sulfur trioxide (SO3)",
+      "timestamp": 1780660647.081436,
+      "importance": 1.0
+    },
+    "The user then incorrectly calculated the oxidation state as +1 based on the assistant's initial premise.": {
+      "value": "Context tags: chemistry, oxidation states, sulfur trioxide (SO3)",
+      "timestamp": 1780660647.084955,
+      "importance": 1.0
+    },
+    "The assistant initially gave incorrect answers (+6, then +4, then +2, then +1).": {
+      "value": "Context tags: chemistry, oxidation states, sulfur trioxide",
+      "timestamp": 1780660647.575392,
+      "importance": 1.0
+    },
+    "The assistant struggled to correctly calculate the oxidation state despite knowing oxygen's charge.": {
+      "value": "Context tags: chemistry, oxidation states, sulfur trioxide",
+      "timestamp": 1780660647.580108,
+      "importance": 1.0
+    },
+    "The user attempted to guide the assistant towards the correct calculation.": {
+      "value": "Context tags: chemistry, oxidation states, sulfur trioxide",
+      "timestamp": 1780660647.58372,
+      "importance": 1.0
     }
   }
 }

@@ -24,7 +24,8 @@ Categorize the user's speech into one of the following intents:
 7. "agentic_task": Execution of specific, step-by-step physical actions on the web or system (e.g., navigating, clicking, copying data, interacting with UIs). Examples: "Go to render, copy my URL and paste it on Vercel", "Login to Github and star the repo".
 8. "scheduled_task": Tasks involving scheduling, monitoring, recurring actions, or time-based triggers. Examples: "Monitor Bitcoin price", "Every morning at 10 AM summarize AI news", "Remind me to check email at 5 PM".
 9. "deep_research": Deep planning, comparisons, budgeting, or generating detailed research reports on any topic. Triggered when the user asks to "plan", "compare", "research", "budget", or "find the cheapest" options. Examples: "Plan a trip to Switzerland under 3 lakh rupees", "Compare iPhone 15 and 16 features", "Deep research the history of Rome".
-10. "general": General conversation, answering academic questions, explaining concepts normally, or anything else.
+10. "jee_practice": The user explicitly asks to start a JEE practice session, practice MCQs, or open the JEE practice arena.
+11. "general": General conversation, answering academic questions, explaining concepts normally, or anything else.
 
 IMPORTANT: 
 - For live info/news, classify as "web_search". 
