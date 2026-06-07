@@ -193,7 +193,7 @@ def _get_browser():
             try:
                 from playwright.sync_api import sync_playwright
                 pw = sync_playwright().start()
-                _browser_instance = pw.chromium.launch(headless=True)
+                _browser_instance = pw.chromium.launch(headless=False)
             except Exception as e:
                 print(f"[BROWSER] Failed to launch: {e}")
                 return None
@@ -256,6 +256,21 @@ def _browser_screenshot(url: str) -> str:
     return _browser_navigate(url, action="screenshot")
 
 
+def _vision_browser_act(url: str, goal: str) -> str:
+    """Use the Vision LLM to autonomously navigate a complex webpage."""
+    from Core.vision_browser import vision_browser
+    return vision_browser.execute_vision_task(url, goal)
+
+
+def _python_interpreter(code: str) -> str:
+    """Execute dynamic Python code to solve complex, undefined tasks."""
+    from Core.interpreter import interpreter
+    result = interpreter.execute(code)
+    if result["success"]:
+        return f"Execution successful.\nOutput:\n{result['output']}"
+    else:
+        return f"Execution failed.\nError:\n{result['error']}\nOutput:\n{result['output']}"
+
 # =============================================================
 # REGISTER ALL TOOLS
 # =============================================================
@@ -316,6 +331,12 @@ def register_all_tools():
 
         Tool("speak_to_user", "Speak a message to the user via voice. Use sparingly for important updates.",
              {"message": "The message to speak"}, _speak_to_user, is_safe=False, category="communication"),
+             
+        Tool("vision_browser_act", "Open a visible browser window and autonomously perform a multi-step task using Vision AI. The browser stays open and loops: screenshot → AI decides what to click/type/scroll → executes → repeats until done. Use this for ANY web interaction: opening websites, searching, logging in, clicking buttons, filling forms, copying data, navigating between sites. Examples: 'Open youtube.com and search for electrochemistry one shot', 'Go to render.com, find my backend URL, then go to vercel.com and paste it in environment variables'.",
+             {"url": "Starting URL (e.g. 'youtube.com', 'https://render.com')", "goal": "The full multi-step task to accomplish on the web"}, _vision_browser_act, is_safe=False, category="browser"),
+
+        Tool("python_interpreter", "Write and execute dynamic Python code locally to solve complex, undefined tasks. Use this for math, data conversion, advanced file extraction (like parsing PDFs), or anything that requires custom logic not available in standard tools. The code runs in the active workspace. Ensure you print the final result so you can observe it.",
+             {"code": "The raw Python code string to execute"}, _python_interpreter, is_safe=False, category="system"),
     ]
 
     for tool in tools:

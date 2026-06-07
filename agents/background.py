@@ -64,6 +64,13 @@ class BackgroundManager:
     @classmethod
     def request_input(cls, question: str) -> str:
         """Pause the thread, speak the question, and wait for voice input."""
+        # Tell the state machine to enter listening mode immediately after speaking
+        try:
+            from Core.state_machine import sm
+            sm.set_followup(True)
+        except ImportError:
+            pass
+
         if cls._notify_fn:
             cls._notify_fn(question)
         

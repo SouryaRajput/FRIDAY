@@ -638,6 +638,302 @@
       "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
       "timestamp": 1780674182.040376,
       "importance": 1.0
+    },
+    "The user wants to extract a PDF from a website.": {
+      "value": "Context tags: devtools, pdf extraction, network tab, curl",
+      "timestamp": 1780720575.869497,
+      "importance": 1.0
+    },
+    "The assistant explained methods for extracting PDFs using DevTools (Save as, Network tab, cURL).": {
+      "value": "Context tags: devtools, pdf extraction, network tab, curl",
+      "timestamp": 1780720575.873499,
+      "importance": 1.0
+    },
+    "The assistant successfully extracted the PDF for the user by finding its URL in a JavaScript file and using cURL.": {
+      "value": "Context tags: devtools, pdf extraction, network tab, curl",
+      "timestamp": 1780720575.878365,
+      "importance": 1.0
+    },
+    "The user is asking where the extracted PDF is saved.": {
+      "value": "Context tags: devtools, pdf extraction, network tab, curl",
+      "timestamp": 1780720575.8821409,
+      "importance": 1.0
+    },
+    "The user asked the assistant to extract a PDF from a website using devtools.": {
+      "value": "Context tags: devtools, pdf extraction, web scraping",
+      "timestamp": 1780720577.215523,
+      "importance": 1.0
+    },
+    "The assistant explained the process of using devtools for PDF extraction, including limitations of 'Save as' and the use of the 'Network' tab and 'Copy as cURL'.": {
+      "value": "Context tags: devtools, pdf extraction, web scraping",
+      "timestamp": 1780720577.219338,
+      "importance": 1.0
+    },
+    "The assistant successfully extracted the PDF by finding its URL in a JavaScript file and using 'Copy as cURL'.": {
+      "value": "Context tags: devtools, pdf extraction, web scraping",
+      "timestamp": 1780720577.222775,
+      "importance": 1.0
+    },
+    "The assistant saved the extracted PDF to the user's downloads folder.": {
+      "value": "Context tags: devtools, pdf extraction, web scraping",
+      "timestamp": 1780720577.226777,
+      "importance": 1.0
+    },
+    "The assistant initially told the user the file was in the downloads folder and named 'extracted_pdf.pdf'.": {
+      "value": "Context tags: file location, file name, troubleshooting",
+      "timestamp": 1780721708.405262,
+      "importance": 1.0
+    },
+    "The user could not find a file with that name.": {
+      "value": "Context tags: file location, file name, troubleshooting",
+      "timestamp": 1780721708.4167838,
+      "importance": 1.0
+    },
+    "The assistant realized they might have provided the wrong file name and needs to re-check.": {
+      "value": "Context tags: file location, file name, troubleshooting",
+      "timestamp": 1780721708.420328,
+      "importance": 1.0
+    },
+    "The assistant extracted a PDF from a website using cURL.": {
+      "value": "Context tags: PDF extraction, Jio Hotstar, Asur",
+      "timestamp": 1780730601.067831,
+      "importance": 1.0
+    },
+    "The extracted PDF was saved as 'extracted_pdf'.": {
+      "value": "Context tags: PDF extraction, Jio Hotstar, Asur",
+      "timestamp": 1780730601.0771048,
+      "importance": 1.0
+    },
+    "The assistant opened Jio Hotstar and played the latest episode of 'Asur'.": {
+      "value": "Context tags: PDF extraction, Jio Hotstar, Asur",
+      "timestamp": 1780730601.092885,
+      "importance": 1.0
+    },
+    "The user requested to extract a PDF from a website.": {
+      "value": "Context tags: PDF extraction, devtools, cURL, Jio Hotstar",
+      "timestamp": 1780730601.466066,
+      "importance": 1.0
+    },
+    "The assistant used devtools and 'Copy as cURL' to get the PDF URL.": {
+      "value": "Context tags: PDF extraction, devtools, cURL, Jio Hotstar",
+      "timestamp": 1780730601.47042,
+      "importance": 1.0
+    },
+    "The assistant downloaded the PDF and named it 'extracted_pdf'.": {
+      "value": "Context tags: PDF extraction, devtools, cURL, Jio Hotstar",
+      "timestamp": 1780730601.475816,
+      "importance": 1.0
+    },
+    "The user then requested to play 'Asur' on Jio Hotstar.": {
+      "value": "Context tags: PDF extraction, devtools, cURL, Jio Hotstar",
+      "timestamp": 1780730601.4790359,
+      "importance": 1.0
+    },
+    "The user mentioned being on a 'crash floor'.": {
+      "value": "Context tags: proton mass, physics",
+      "timestamp": 1780730735.0997481,
+      "importance": 1.0
+    },
+    "The user asked about the location of a proton's mass.": {
+      "value": "Context tags: proton mass, physics",
+      "timestamp": 1780730735.103002,
+      "importance": 1.0
+    },
+    "The user asked about the specific mass of a proton.": {
+      "value": "Context tags: proton mass, physics",
+      "timestamp": 1780730735.10622,
+      "importance": 1.0
+    },
+    "User mentioned being on a 'crash floor'.": {
+      "value": "Context tags: proton mass, quarks, crash floor",
+      "timestamp": 1780730735.519103,
+      "importance": 1.0
+    },
+    "User asked about the location of a proton's mass.": {
+      "value": "Context tags: proton mass, quarks, crash floor",
+      "timestamp": 1780730735.522937,
+      "importance": 1.0
+    },
+    "User then asked for the specific mass of a proton.": {
+      "value": "Context tags: proton mass, quarks, crash floor",
+      "timestamp": 1780730735.526313,
+      "importance": 1.0
+    },
+    "The mass of a body does not significantly change when given a positive charge.": {
+      "value": "Context tags: electric charge, mass, electrons, protons",
+      "timestamp": 1780747446.804464,
+      "importance": 1.0
+    },
+    "A positive charge indicates a deficiency of electrons.": {
+      "value": "Context tags: electric charge, mass, electrons, protons",
+      "timestamp": 1780747446.832109,
+      "importance": 1.0
+    },
+    "The mass of an electron is 9.10938 × 10^-31 kilograms, which is a tiny fraction of a proton's mass.": {
+      "value": "Context tags: electric charge, mass, electrons, protons",
+      "timestamp": 1780747446.8344781,
+      "importance": 1.0
+    },
+    "The mass of a body does not change when given a positive charge.": {
+      "value": "Context tags: physics, charge, mass, electrons, protons, AI assistant",
+      "timestamp": 1780747447.609337,
+      "importance": 1.0
+    },
+    "Charge is a property of particles like protons.": {
+      "value": "Context tags: physics, charge, mass, electrons, protons, AI assistant",
+      "timestamp": 1780747447.6127539,
+      "importance": 1.0
+    },
+    "The mass of an electron is 9.10938 × 10^-31 kilograms.": {
+      "value": "Context tags: physics, charge, mass, electrons, protons, AI assistant",
+      "timestamp": 1780747447.616184,
+      "importance": 1.0
+    },
+    "The assistant is a virtual AI and does not have a physical presence.": {
+      "value": "Context tags: physics, charge, mass, electrons, protons, AI assistant",
+      "timestamp": 1780747447.618612,
+      "importance": 1.0
+    },
+    "The user is in a rush.": {
+      "value": "Context tags: project timeline, coding ID, GitHub notifications, Stack Overflow notifications",
+      "timestamp": 1780767055.114231,
+      "importance": 1.0
+    },
+    "The client expects a project update by the end of the week.": {
+      "value": "Context tags: project timeline, coding ID, GitHub notifications, Stack Overflow notifications",
+      "timestamp": 1780767055.118476,
+      "importance": 1.0
+    },
+    "The assistant prepared the user's coding ID.": {
+      "value": "Context tags: project timeline, coding ID, GitHub notifications, Stack Overflow notifications",
+      "timestamp": 1780767055.1214888,
+      "importance": 1.0
+    },
+    "The assistant checked GitHub and Stack Overflow notifications for the user.": {
+      "value": "Context tags: project timeline, coding ID, GitHub notifications, Stack Overflow notifications",
+      "timestamp": 1780767055.126763,
+      "importance": 1.0
+    },
+    "The assistant (Orion) set up the user's coding workflow, incorporating project timelines, machine learning discussions, and chemistry details (oxidation number, sulfur).": {
+      "value": "Context tags: coding workflow, project details, machine learning, chemistry, code appending, Discord",
+      "timestamp": 1780767659.0786262,
+      "importance": 1.0
+    },
+    "The user asked to append code to a website.": {
+      "value": "Context tags: coding workflow, project details, machine learning, chemistry, code appending, Discord",
+      "timestamp": 1780767659.085024,
+      "importance": 1.0
+    },
+    "The user asked to open Discord on the web.": {
+      "value": "Context tags: coding workflow, project details, machine learning, chemistry, code appending, Discord",
+      "timestamp": 1780767659.092748,
+      "importance": 1.0
+    },
+    "The assistant (Orion) set up the user's coding workflow, incorporating project timelines, machine learning discussions, and chemistry details (oxidation number and sulfur).": {
+      "value": "Context tags: coding workflow, code appending, Discord, Vercel",
+      "timestamp": 1780767659.099094,
+      "importance": 1.0
+    },
+    "The assistant reminded the user about a previous request to open Vercel on the web.": {
+      "value": "Context tags: coding workflow, code appending, Discord, Vercel",
+      "timestamp": 1780767659.1107469,
+      "importance": 1.0
+    },
+    "The user repeatedly requested to open Discord on the web.": {
+      "value": "Context tags: Discord, web browser, opening applications",
+      "timestamp": 1780767893.435571,
+      "importance": 1.0
+    },
+    "The assistant confirmed opening Discord on the web.": {
+      "value": "Context tags: Discord, web browser, opening applications",
+      "timestamp": 1780767893.4865549,
+      "importance": 1.0
+    },
+    "The assistant previously mentioned opening Vercel on the web.": {
+      "value": "Context tags: Discord, web browser, opening applications",
+      "timestamp": 1780767893.679154,
+      "importance": 1.0
+    },
+    "The user initially stated 'it's not time', which the assistant interpreted as referring to the current time (12:48 PM, Sunday).": {
+      "value": "Context tags: Discord, web application, time",
+      "timestamp": 1780817153.531203,
+      "importance": 1.0
+    },
+    "The user then clarified they wanted to open Discord on the web.": {
+      "value": "Context tags: Discord, web application, time",
+      "timestamp": 1780817153.535599,
+      "importance": 1.0
+    },
+    "The assistant successfully opened Discord in the user's browser.": {
+      "value": "Context tags: Discord, web application, time",
+      "timestamp": 1780817153.5386271,
+      "importance": 1.0
+    },
+    "The current time is 12:48 PM on Sunday.": {
+      "value": "Context tags: time, discord, programming, leisure",
+      "timestamp": 1780817154.027657,
+      "importance": 1.0
+    },
+    "The user wanted to open Discord on the web.": {
+      "value": "Context tags: time, discord, programming, leisure",
+      "timestamp": 1780817154.031772,
+      "importance": 1.0
+    },
+    "The assistant opened Discord in the user's browser.": {
+      "value": "Context tags: time, discord, programming, leisure",
+      "timestamp": 1780817154.035459,
+      "importance": 1.0
+    },
+    "The assistant asked about the user's plans for the day (programming or chilling).": {
+      "value": "Context tags: time, discord, programming, leisure",
+      "timestamp": 1780817154.039047,
+      "importance": 1.0
+    },
+    "The user is ready to jump into conversations with 'playful dancers' who are 'pretty expressive'.": {
+      "value": "Context tags: user's plans, Blinkyyy, PDF location",
+      "timestamp": 1780817198.121991,
+      "importance": 1.0
+    },
+    "The assistant identified the 'playful dancers' as 'Blinkyyy', known for gaming, memes, and funny vibes.": {
+      "value": "Context tags: user's plans, Blinkyyy, PDF location",
+      "timestamp": 1780817198.125996,
+      "importance": 1.0
+    },
+    "The user is looking for a PDF named 'extracted_pdf' that the assistant downloaded.": {
+      "value": "Context tags: user's plans, Blinkyyy, PDF location",
+      "timestamp": 1780817198.129729,
+      "importance": 1.0
+    },
+    "The assistant is checking for the PDF in the downloads folder or devtools.": {
+      "value": "Context tags: user's plans, Blinkyyy, PDF location",
+      "timestamp": 1780817198.133363,
+      "importance": 1.0
+    },
+    "The file 'extracted_pdf.pdf' is located in the downloads folder.": {
+      "value": "Context tags: file location, assistant identity",
+      "timestamp": 1780828826.868617,
+      "importance": 1.0
+    },
+    "The assistant's name is ORION, not Jarvis.": {
+      "value": "Context tags: file location, assistant identity",
+      "timestamp": 1780828826.873599,
+      "importance": 1.0
+    },
+    "ORION is a 24/7 AI and does not 'sleep'.": {
+      "value": "Context tags: file location, AI identity, AI functionality",
+      "timestamp": 1780828827.4669728,
+      "importance": 1.0
+    }
+  },
+  "conversations": {
+    "Blinkyyy": {
+      "value": "Blinkyyy's super casual online, always using emojis and internet slang like \"lol\" and \"skill issue.\" They're probably into gaming and love a good meme, always ready to jump into conversations with playful banter. They're pretty expressive and seem to enjoy teasing people in a fun way.\n\nHere are some ways you could reply:\n\"Bro, you're just jealous of my unique playstyle 😤😂\"\n\"Okay, okay, maybe a slight skill issue, but at least I'm having fun, right? 😅\"\n\"Lmao, coming from the guy who died to a bush 💀\"",
+      "timestamp": 1780817107.8516622,
+      "importance": 1.0
+    }
+  },    "user_name": {
+      "value": "Shourya Singh",
+      "timestamp": 1780829056.204322,
+      "importance": 1.0
     }
   }
-}

@@ -140,9 +140,21 @@ def speak_stream(stream, is_urgent=False):
 # -----------------------
 
 def handle_speech_recognized(text):
-    if not text or len(text) < 3 or text in ["hmm", "ok", "huh", "hmmm"]:
+    if not text:
         sm.transition(AgentState.LISTENING)
         return
+
+    # When a background thread is waiting for input or the vision browser is running,
+    # allow ALL responses through — even one-word replies like "yes", "done", "passkey".
+    from agents.background import BackgroundManager
+    bg_waiting = BackgroundManager._waiting_for_input
+    pipeline_running = getattr(sm, "pipeline_active", False)
+
+    if not bg_waiting and not pipeline_running:
+        # Normal mode: filter out noise / ultra-short gibberish
+        if len(text) < 3 or text.lower().strip() in ["hmm", "huh", "hmmm"]:
+            sm.transition(AgentState.LISTENING)
+            return
 
     observe(text)
     _send_to_ui("user", text)
@@ -158,18 +170,30 @@ def handle_speech_recognized(text):
         speech_queue.put(f"By the way, regarding {notif.name}, it finished: {summary}")
 
     now = time.time()
+    
+    # Check if a background thread is waiting for an answer — MUST be before rate limiting
+    from agents.background import BackgroundManager
+    if BackgroundManager._waiting_for_input:
+        state.LAST_TEXT_TIME = now
+        BackgroundManager.provide_input(text)
+        return
+        
+    # Check if a pipeline (like Vision Browser) is actively running
+    if getattr(sm, "pipeline_active", False):
+        from Core.vision_browser import vision_browser
+        if hasattr(vision_browser, "user_instructions"):
+            state.LAST_TEXT_TIME = now
+            vision_browser.user_instructions.append(text)
+            speech_queue.put("Got it.")
+            sm.transition(AgentState.LISTENING)
+            return
+
     if now - state.LAST_TEXT_TIME < state.MIN_TEXT_INTERVAL:
         sm.transition(AgentState.LISTENING)
         return
         
     state.LAST_TEXT_TIME = now
     sm.set_followup(False)
-    
-    # Check if a background thread is waiting for an answer
-    from agents.background import BackgroundManager
-    if BackgroundManager._waiting_for_input:
-        BackgroundManager.provide_input(text)
-        return
 
     # 1. Fast Paths
     from plugins.plugin_manager import check_fast_command
@@ -183,8 +207,58 @@ def handle_speech_recognized(text):
         reply = fast_result.get("reply", "")
         if action == "stop":
             sm.trigger_interrupt()
+            state.MONITORING_CONVERSATION = False
+            state.CONVERSATION_CONTEXT = ""
             with speech_queue.mutex:
                 speech_queue.queue.clear()
+
+        if action == "detective":
+            # Fast-tracked detective mode — skip LLM intent classifier
+            if reply:
+                speech_queue.put(reply)
+            detective_mode = fast_result.get("mode", "company")
+            detective_target = fast_result.get("target", "")
+
+            def _run_detective_fast():
+                try:
+                    sm.pipeline_active = True
+                    from Core.detective import investigate_company, investigate_person, analyze_conversation
+                    _speak = lambda msg: speech_queue.put(msg)
+
+                    if detective_mode == "company":
+                        if not detective_target:
+                            from Core.screen_capture import capture_screen
+                            from Core.vision import analyze_screen_with_llm
+                            screen_path = capture_screen()
+                            screen_text = analyze_screen_with_llm(screen_path, prompt="What company or brand is being discussed or shown on screen? Return ONLY the company name, nothing else.")
+                            name = screen_text.strip() if screen_text else "unknown company"
+                        else:
+                            name = detective_target
+                        investigate_company(name, _speak)
+                    elif detective_mode == "person":
+                        if not detective_target:
+                            from Core.screen_capture import capture_screen
+                            from Core.vision import analyze_screen_with_llm
+                            screen_path = capture_screen()
+                            screen_text = analyze_screen_with_llm(screen_path, prompt="What person is being discussed or shown on screen? Return ONLY their name, nothing else.")
+                            name = screen_text.strip() if screen_text else "unknown person"
+                        else:
+                            name = detective_target
+                        investigate_person(name, _speak)
+                    elif detective_mode == "monitor":
+                        from Core.detective import start_monitoring_conversation
+                        start_monitoring_conversation(_speak)
+                    else:
+                        analyze_conversation(_speak)
+                except Exception as e:
+                    print(f"[Detective Error] {e}")
+                    speech_queue.put("Sorry, I ran into an error during the investigation.")
+                finally:
+                    if detective_mode != "monitor":
+                        sm.pipeline_active = False
+
+            threading.Thread(target=_run_detective_fast, daemon=True, name="detective").start()
+            return
         
         if reply:
             speech_queue.put(reply)
@@ -213,6 +287,103 @@ def handle_speech_recognized(text):
         threading.Thread(target=_run_marketing, daemon=True, name="marketing-pipeline").start()
         return
 
+    # 1.6. Smart Web Action Interceptor
+    # Detects MULTI-STEP web commands like:
+    #   "open youtube and search electrochemistry"
+    #   "go to render, copy URL, then go to vercel and paste it"
+    #   "play asur on jio hotstar"
+    #
+    # DOES NOT trigger for:
+    #   "click the open discord button on the screen" (screen action)
+    #   "open reddit" (simple open — handled by fast command plugin)
+    #   "what is discord" (general question)
+    
+    lower_text = text.lower().strip()
+    
+    # Strip conversational prefixes to find the real primary verb
+    _stripped = lower_text
+    for _pfx in ["can you ", "could you ", "please ", "just ", "hey ", "orion "]:
+        if _stripped.startswith(_pfx):
+            _stripped = _stripped[len(_pfx):]
+    _primary_verb = _stripped.split()[0] if _stripped.split() else ""
+    
+    # Only trigger if the PRIMARY VERB is a web-navigation verb
+    # This prevents "click the open button" from matching
+    _web_verbs = {"open", "go", "launch", "play", "watch", "navigate"}
+    _is_web_verb = _primary_verb in _web_verbs
+    
+    # AND the command must be multi-step (contains "and", "then", or "play X on Y")
+    _is_multi_step = (
+        " and " in lower_text or
+        " then " in lower_text or
+        (" play " in lower_text and " on " in lower_text) or
+        (" watch " in lower_text and " on " in lower_text)
+    )
+    
+    has_web_intent = _is_web_verb and _is_multi_step
+    
+    if has_web_intent and len(text.split()) >= 4:
+        from Core.latency import tracker
+        tracker.mark_checkpoint("Local Fast Commands")
+        
+        # Use a fast LLM to parse the intent
+        try:
+            import os
+            from groq import Groq
+            groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+            parse_response = groq_client.chat.completions.create(
+                model="llama-3.3-70b-versatile",
+                messages=[{
+                    "role": "user",
+                    "content": f"""Parse this voice command into a web automation task.
+Command: "{text}"
+
+Return ONLY a JSON object:
+{{"url": "the website domain (e.g. youtube.com, render.com)", "goal": "the clean action to perform (e.g. 'Search for electrochemistry one shot and click the first result')", "is_web_task": true}}
+
+If this is NOT a web task, return: {{"is_web_task": false}}
+
+RULES:
+- The goal should NOT include "open" or the website name. Just the clean action.
+- If the user says "search for X", goal = "Search for X"  
+- If the user says "play X on Y", url = Y, goal = "Search for X and play it"
+- If the command involves multiple sites, url = the first site, goal = the full multi-site workflow."""
+                }],
+                temperature=0.0,
+                max_tokens=200,
+                response_format={"type": "json_object"}
+            )
+            
+            import json as _json
+            parsed = _json.loads(parse_response.choices[0].message.content.strip())
+            
+            if parsed.get("is_web_task") and parsed.get("url"):
+                url = parsed["url"]
+                goal = parsed["goal"]
+                print(f"[Web Action] 🌐 URL: {url} | Goal: {goal}")
+                speech_queue.put(f"On it. Opening {url} now.")
+                
+                def _run_web_action():
+                    try:
+                        sm.pipeline_active = True
+                        from Core.vision_browser import vision_browser
+                        result = vision_browser.execute_vision_task(
+                            url, goal,
+                            speak_fn=lambda msg: speech_queue.put(msg)
+                        )
+                        speech_queue.put(f"Done. {result[:200]}")
+                    except Exception as e:
+                        print(f"[Web Action Error] {e}")
+                        speech_queue.put("Sorry, I ran into an error with the browser.")
+                    finally:
+                        sm.pipeline_active = False
+                
+                threading.Thread(target=_run_web_action, daemon=True, name="web-action").start()
+                return
+        except Exception as e:
+            print(f"[Web Action Parse Error] {e}")
+            # Fall through to normal intent router
+
     # 2. Intent Router (Keyword Heuristic to save 1000ms)
     # Only run the heavy LLM intent router if trigger words are present
     trigger_words = [
@@ -222,7 +393,11 @@ def handle_speech_recognized(text):
         "search", "news", "weather", 
         "server", "deploy", "dns", "database", "check",
         "go to", "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
-        "deep research", "research deeply", "research mode", "plan", "compare", "cheapest", "budget", "flights", "hotels"
+        "extract", "download", "solve", "execute", "run", "calculate", "analyze", "parse", "process",
+        "play", "watch", "stream",
+        "deep research", "research deeply", "research mode", "plan", "compare", "cheapest", "budget", "flights", "hotels",
+        "analyse", "investigate", "who is", "detective", "hook", "suggest a reply", "this person", "this company",
+        "worth investing", "stock", "research"
     ]
     
     needs_router = any(word in text.lower() for word in trigger_words)
@@ -418,7 +593,8 @@ def handle_intent(data):
         task_id = BackgroundManager.submit(
             name="Agent Task", 
             goal=goal,
-            priority="normal"
+            priority="normal",
+            execution_mode="react"  # 🔥 Use the dynamic ReAct tool registry
         )
         print(f"[PIPELINE] Submitted background task {task_id}")
         return
@@ -435,6 +611,63 @@ def handle_intent(data):
             execution_mode="deep_research"
         )
         print(f"[PIPELINE] Submitted deep research task {task_id}")
+        return
+
+    elif intent == "internet_detective":
+        detective_mode = action_type if action_type in ("company", "person", "conversation") else "company"
+        detective_target = target if target else ""
+
+        if detective_mode == "company":
+            ack = f"Investigating {detective_target}. Let me scan the web." if detective_target else "Let me investigate this company."
+        elif detective_mode == "person":
+            ack = f"Let me dig up everything on {detective_target}." if detective_target else "Let me research this person."
+        else:
+            ack = "Let me analyze this conversation for you."
+
+        speech_queue.put(ack)
+
+        def _run_detective():
+            try:
+                sm.pipeline_active = True
+                from Core.detective import investigate_company, investigate_person, analyze_conversation
+                _speak = lambda msg: speech_queue.put(msg)
+
+                if detective_mode == "company":
+                    if not detective_target:
+                        # Try to get company name from screen
+                        from Core.screen_capture import capture_screen
+                        from Core.vision import analyze_screen_with_llm
+                        screen_path = capture_screen()
+                        screen_text = analyze_screen_with_llm(screen_path, prompt="What company or brand is being discussed or shown on screen? Return ONLY the company name, nothing else.")
+                        name = screen_text.strip() if screen_text else "unknown company"
+                    else:
+                        name = detective_target
+                    result = investigate_company(name, _speak)
+                elif detective_mode == "person":
+                    if not detective_target:
+                        from Core.screen_capture import capture_screen
+                        from Core.vision import analyze_screen_with_llm
+                        screen_path = capture_screen()
+                        screen_text = analyze_screen_with_llm(screen_path, prompt="What person is being discussed or shown on screen? Return ONLY their name, nothing else.")
+                        name = screen_text.strip() if screen_text else "unknown person"
+                    else:
+                        name = detective_target
+                    result = investigate_person(name, _speak)
+                elif detective_mode == "monitor":
+                    from Core.detective import start_monitoring_conversation
+                    result = start_monitoring_conversation(_speak)
+                else:
+                    result = analyze_conversation(_speak)
+
+                print(f"[Detective] Done: {result[:200]}")
+            except Exception as e:
+                print(f"[Detective Error] {e}")
+                speech_queue.put("Sorry, I ran into an error during the investigation.")
+            finally:
+                if detective_mode != "monitor":
+                    sm.pipeline_active = False
+
+        threading.Thread(target=_run_detective, daemon=True, name="detective").start()
         return
 
     elif intent == "scheduled_task":

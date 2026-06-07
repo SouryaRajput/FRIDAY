@@ -16,6 +16,7 @@ from Core.detect import (
 
 from memory.conversation import add_user_message, add_assistant_message
 from memory.manager import remember, formatted_memory, delete_memory
+import memory.manager as memory_mgr
 from memory.parser import parse_memory
 import memory.soft as soft
 from memory.forget import parse_forget
@@ -256,21 +257,21 @@ def delegate(text: str, stream=False, is_urgent=False, mood="neutral"):
         if suggestion:
             return suggestion
 
-    if is_confirmation(text) and soft.pending_memory:
+    if is_confirmation(text) and memory_mgr.pending_memory:
 
-        remember(soft.pending_memory)
-        soft.pending_memory = None
+        remember(memory_mgr.pending_memory)
+        memory_mgr.pending_memory = None
 
         reply = "Got it. I've saved that."
         add_assistant_message(reply)
         return reply
 
-    if soft.pending_memory:
+    if memory_mgr.pending_memory:
 
-        category, key, value = soft.pending_memory
+        category, key, value = memory_mgr.pending_memory
 
         remember(category, key, value)
-        soft.pending_memory = None
+        memory_mgr.pending_memory = None
 
         reply = "Got it. I'll remember that."
         add_assistant_message(reply)

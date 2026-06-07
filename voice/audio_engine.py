@@ -33,13 +33,48 @@ FRAME_SIZE = porcupine.frame_length  # usually 512
 
 pa = pyaudio.PyAudio()
 
-stream = pa.open(
-    rate=config.voice.rate,
-    channels=config.voice.channels,
-    format=pyaudio.paInt16,
-    input=True,
-    frames_per_buffer=FRAME_SIZE
-)
+channels_to_use = 1
+try:
+    # Probe for stereo/multi-channel support for Beamforming
+    stream = pa.open(
+        rate=config.voice.rate,
+        channels=2,
+        format=pyaudio.paInt16,
+        input=True,
+        frames_per_buffer=FRAME_SIZE
+    )
+    channels_to_use = 2
+    print("[Voice Engine] 📡 Multi-channel microphone detected. GCC-PHAT Beamforming ENABLED.")
+except Exception:
+    # Fallback to mono
+    stream = pa.open(
+        rate=config.voice.rate,
+        channels=1,
+        format=pyaudio.paInt16,
+        input=True,
+        frames_per_buffer=FRAME_SIZE
+    )
+    channels_to_use = 1
+    print("[Voice Engine] ⚠️ Mono microphone detected. Beamforming disabled.")
+
+# Imports for Advanced Audio
+import threading
+
+try:
+    from voice.beamforming import delay_and_sum
+    _beamforming_available = True
+except Exception as e:
+    print(f"[Voice Engine] ⚠️ Beamforming unavailable: {e}")
+    _beamforming_available = False
+
+try:
+    from voice.speaker_verification import speaker_verifier
+    _speaker_lock_available = True
+except Exception as e:
+    print(f"[Voice Engine] ⚠️ Speaker Verification unavailable: {e}")
+    _speaker_lock_available = False
+
+active_speaker_embedding = None
 
 # -----------------------
 # MAIN AUDIO LOOP
@@ -52,14 +87,40 @@ def listen():
     audio_buffer = []
     silence_frames = 0
     speech_started = False
+    
+    # Adaptive energy tracking for noisy environments
+    peak_rms = 0
+    energy_drop_frames = 0  # Consecutive frames where energy dropped below 25% of peak
+    ENERGY_DROP_THRESHOLD = 0.25  # 25% of peak = user stopped, background noise remains
+    ENERGY_DROP_REQUIRED = 15    # ~480ms of consistent energy drop = speech ended
+    
+    # Rate limiter for partial STT (prevent Groq 429s)
+    partial_stt_count = 0
+    MAX_PARTIAL_STT = 5  # Max partial calls per listen() session
 
     # 🔥 NEW: small rolling buffer (pre-roll)
     pre_buffer = []
 
-    while True:
+    # 🔥 NEW: rolling buffer for speaker verification lock (last 2 seconds)
+    pre_buffer_for_lock = []
 
-        pcm = stream.read(FRAME_SIZE, exception_on_overflow=False)
-        pcm_unpacked = struct.unpack_from("h" * FRAME_SIZE, pcm)
+    while True:
+        try:
+            pcm = stream.read(FRAME_SIZE, exception_on_overflow=False)
+        except Exception:
+            continue
+            
+        # --- BEAMFORMING (If Stereo & Available) ---
+        if channels_to_use == 2 and _beamforming_available:
+            pcm_np = np.frombuffer(pcm, dtype=np.int16)
+            ch1 = pcm_np[0::2]
+            ch2 = pcm_np[1::2]
+            beamformed = delay_and_sum(ch1, ch2, config.voice.rate)
+            pcm_mono = beamformed.astype(np.int16).tobytes()
+        else:
+            pcm_mono = pcm
+
+        pcm_unpacked = struct.unpack_from("h" * FRAME_SIZE, pcm_mono)
 
         # -----------------------
         # 1. ULTRA-STRICT MUTE (DEAF WHILE SPEAKING)
@@ -93,8 +154,24 @@ def listen():
                         groq_client.models.list()
                 except:
                     pass
-            import threading
             threading.Thread(target=_warm_llm, daemon=True).start()
+            
+            # COMPUTE SPEAKER EMBEDDING LOCK (Biometric Diarization)
+            if _speaker_lock_available and len(pre_buffer_for_lock) > 0:
+                audio_for_emb = b"".join(pre_buffer_for_lock)
+                audio_np_lock = np.frombuffer(audio_for_emb, dtype=np.int16).astype(np.float32) / 32768.0
+                
+                def _extract_lock(audio_np):
+                    global active_speaker_embedding
+                    try:
+                        emb = speaker_verifier.compute_embedding(audio_np)
+                        if emb is not None:
+                            active_speaker_embedding = emb
+                            print("\n[Voice] 🔒 Biometric Lock Acquired: Focusing exclusively on active speaker.")
+                    except Exception as e:
+                        print(f"[Voice Warning] Failed to lock speaker: {e}")
+                
+                threading.Thread(target=_extract_lock, args=(audio_np_lock,), daemon=True).start()
 
             state.WAKE_TRIGGERED = True
             state.INTERRUPT = True
@@ -104,6 +181,7 @@ def listen():
             pre_buffer = pre_buffer[-2:] if len(pre_buffer) > 2 else pre_buffer.copy()
             silence_frames = 0
             speech_started = False
+            listen.abort_current_speech = False
             continue
 
         # -----------------------
@@ -127,16 +205,20 @@ def listen():
             continue
 
         # -----------------------
-        # 4. PRE-BUFFER (last ~0.5 sec)
+        # 4. PRE-BUFFER (last ~0.5 sec) & LOCK BUFFER (last ~2 sec)
         # -----------------------
-        pre_buffer.append(pcm)
+        pre_buffer.append(pcm_mono)
         if len(pre_buffer) > 8:  # ~0.5 sec
             pre_buffer.pop(0)
+            
+        pre_buffer_for_lock.append(pcm_mono)
+        if len(pre_buffer_for_lock) > 60: # ~2.0 sec
+            pre_buffer_for_lock.pop(0)
 
         # -----------------------
         # 5. VAD & VOLUME DETECTION
         # -----------------------
-        vad_frame = pcm[:480 * 2]
+        vad_frame = pcm_mono[:480 * 2]
 
         try:
             is_speech = vad.is_speech(vad_frame, config.voice.rate)
@@ -153,30 +235,84 @@ def listen():
 
         if is_speech:
 
+            if getattr(listen, "abort_current_speech", False):
+                # We previously determined this is a different speaker. Ignore!
+                continue
+
             if not speech_started:
                 speech_started = True
-                # 🔥 include pre-roll at speech start
                 audio_buffer.extend(pre_buffer)
                 listen.last_partial_time = time.time()
                 listen.partial_in_progress = False
+                listen.last_verification_time = time.time()
+                listen.abort_current_speech = False
 
             silence_frames = 0
-            audio_buffer.append(pcm)
+            energy_drop_frames = 0  # Reset energy drop counter on speech
+            audio_buffer.append(pcm_mono)
+            
+            # Track peak energy for adaptive end-of-speech detection
+            sum_sq = sum(s*s for s in pcm_unpacked)
+            frame_rms = math.sqrt(sum_sq / len(pcm_unpacked))
+            if frame_rms > peak_rms:
+                peak_rms = frame_rms
+            
+            # Adaptive energy-drop detection: human speech has dynamic pauses,
+            # music/TV maintains consistent energy. If energy drops to <25% of
+            # peak for 15+ consecutive frames, the speaker stopped even though
+            # background noise keeps triggering VAD.
+            if peak_rms > 0 and frame_rms < peak_rms * ENERGY_DROP_THRESHOLD:
+                energy_drop_frames += 1
+                if energy_drop_frames >= ENERGY_DROP_REQUIRED and len(audio_buffer) > 10:
+                    # User's voice dropped out — treat as end of speech
+                    silence_frames = 41  # Force end-of-speech trigger
+            else:
+                energy_drop_frames = 0
+            
+            # --- REAL-TIME DIARIZATION CHECK ---
+            # Every ~1 second of continuous speech, check if it matches our active speaker lock
+            if _speaker_lock_available and active_speaker_embedding is not None and (time.time() - getattr(listen, "last_verification_time", 0)) > 1.0:
+                listen.last_verification_time = time.time()
+                
+                check_data = b"".join(audio_buffer[-30:]) # Last ~1 sec
+                check_np = np.frombuffer(check_data, dtype=np.int16).astype(np.float32) / 32768.0
+                
+                def _verify_speaker(check_audio):
+                    global active_speaker_embedding
+                    try:
+                        current_emb = speaker_verifier.compute_embedding(check_audio)
+                        sim = speaker_verifier.compute_similarity(active_speaker_embedding, current_emb)
+                        if sim < 0.25: # Strict threshold for ECAPA-TDNN
+                            print(f"\r\033[93m🛑 [Diarization] Blocked background noise/TV (Sim: {sim:.2f})\033[0m")
+                            listen.abort_current_speech = True
+                    except:
+                        pass
+                
+                threading.Thread(target=_verify_speaker, args=(check_np,), daemon=True).start()
 
         else:
 
             if speech_started:
+                if getattr(listen, "abort_current_speech", False):
+                    # The speech that ended was from a background source. Erase the buffer.
+                    speech_started = False
+                    silence_frames = 0
+                    audio_buffer = []
+                    listen.abort_current_speech = False
+                    continue
+                    
                 silence_frames += 1
-                audio_buffer.append(pcm)
+                audio_buffer.append(pcm_mono)
 
         # -----------------------
-        # PARTIAL STT STREAMING
+        # PARTIAL STT STREAMING (rate-limited)
         # -----------------------
-        if speech_started and (time.time() - getattr(listen, "last_partial_time", 0)) > 0.6:
-            if len(audio_buffer) * FRAME_SIZE / config.voice.rate > 0.6:
+        if speech_started and partial_stt_count < MAX_PARTIAL_STT and (time.time() - getattr(listen, "last_partial_time", 0)) > 2.0:
+            if len(audio_buffer) * FRAME_SIZE / config.voice.rate > 0.8:
                 if not getattr(listen, "partial_in_progress", False):
                     listen.last_partial_time = time.time()
                     listen.partial_in_progress = True
+                    partial_stt_count += 1
                     
                     audio_data_partial = b"".join(list(audio_buffer))
                     
@@ -198,7 +334,6 @@ def listen():
                         finally:
                             listen.partial_in_progress = False
 
-                    import threading
                     threading.Thread(target=_do_partial, args=(audio_data_partial,), daemon=True).start()
 
         # -----------------------
@@ -234,6 +369,8 @@ def listen():
             if len(audio_buffer) < (config.voice.rate * 0.5) / FRAME_SIZE:
                 speech_started = False
                 silence_frames = 0
+                energy_drop_frames = 0
+                peak_rms = 0
                 audio_buffer = []
                 continue
 
@@ -258,10 +395,10 @@ def listen():
             return audio_np, early_txt
 
         # -----------------------
-        # SAFETY TIMEOUT (~4 sec)
+        # SAFETY TIMEOUT (~6 sec)
         # -----------------------
 
-        if speech_started and len(audio_buffer) > (config.voice.rate * 8) / FRAME_SIZE:
+        if speech_started and len(audio_buffer) > (config.voice.rate * 6) / FRAME_SIZE:
 
             audio_data = b"".join(audio_buffer)
 

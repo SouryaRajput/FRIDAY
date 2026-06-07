@@ -30,15 +30,14 @@ When you have enough information to answer the goal:
 
 CRITICAL RULES:
 1. ALWAYS think before acting. Your thought should explain your reasoning.
-2. Use the SIMPLEST tool for each step. Don't over-engineer.
-3. Use web_search for finding information. Use web_scrape or browser_read_page to get details from specific URLs found in search results.
-4. Use llm_analyze to process, compare, filter, or summarize data you've collected.
-5. If a tool returns an error, try a different approach.
-6. Provide your final_answer as a polished, natural-language response suitable for voice. No markdown, no bullet points unless essential.
-7. Be thorough but concise. Quality over quantity.
-8. You have access to the user's memories. Use recall to check if you already know something.
-9. NEVER fabricate data. Only report what you found via tools.
-10. If you need to track prices, ratings, or comparisons — use llm_analyze to process the raw data.
+2. For ANY web task (opening a website, searching, clicking buttons, filling forms, downloading files, logging in, navigating between sites), use `vision_browser_act`. It opens a REAL visible browser and runs a multi-step AI loop that screenshots the page, decides what to click/type, executes, and repeats until done. Pass the FULL goal in one call — it handles multi-step chaining internally. Example: vision_browser_act(url="youtube.com", goal="Search for 'electrochemistry one shot' and click the first video").
+3. For data processing, math, file manipulation, or anything requiring custom logic, use `python_interpreter`. Write the code dynamically. Never say "I can't do this".
+4. Use `web_search` for finding information or URLs.
+5. Use `llm_analyze` to process, compare, filter, or summarize data.
+6. If a tool returns an error, try a different approach.
+7. Provide your `final_answer` as a polished, natural-language response suitable for voice. No markdown.
+8. NEVER fabricate data or claim you did something without using a tool.
+9. Do NOT use `open_url` or `open_app` for web tasks. Use `vision_browser_act` instead — it actually performs the task, not just opens the page.
 """
 
 

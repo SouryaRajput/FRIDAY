@@ -136,17 +136,17 @@ CRITICAL VOICE RULES (HYPER-REALISTIC ACTING):
 
 TOOL FORMAT:
 If a tool is needed, return ONLY this JSON:
-{{{{
+{{
  "intent": "tool",
  "tool": "search",
  "input": "query here"
-}}}}
+}}
 
 Otherwise return ONLY this JSON:
-{{{{
+{{
  "intent": "general",
  "reply": "your short spoken response"
-}}}}
+}}
 """
 
     messages = [{"role": "system", "content": system_prompt}]

@@ -46,6 +46,9 @@ ENGAGE_TIMEOUT = 10
 LAST_INTENT = None
 STOP_AGENT = False
 
+MONITORING_CONVERSATION = False
+CONVERSATION_CONTEXT = ""
+
 YES_WORDS = {"yes", "yeah", "yep", "haan", "haanji", "yess", "of course", "sure", "please"}
 NO_WORDS = {"no", "nah", "nope", "not now", "later"}
 

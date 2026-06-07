@@ -119,6 +119,26 @@ class AgentLoop:
         """Build the user-facing prompt with goal, memories, and scratchpad."""
         parts = [f"GOAL: {self.goal}"]
 
+        # --- DYNAMIC SCREEN AWARENESS ---
+        # Automatically grab the user's active browser URL so the agent knows what they are looking at
+        import subprocess
+        active_url = ""
+        try:
+            # Try Chrome first
+            script = 'tell application "Google Chrome" to get URL of active tab of front window'
+            active_url = subprocess.check_output(["osascript", "-e", script], text=True, stderr=subprocess.DEVNULL).strip()
+        except:
+            try:
+                # Try Safari
+                script = 'tell application "Safari" to get URL of front document'
+                active_url = subprocess.check_output(["osascript", "-e", script], text=True, stderr=subprocess.DEVNULL).strip()
+            except:
+                pass
+                
+        if active_url:
+            parts.append(f"\nSYSTEM CONTEXT: The user is currently looking at this website: {active_url}")
+        # --------------------------------
+
         if memories:
             parts.append(f"\nRELEVANT MEMORIES:\n{memories}")
 
@@ -160,23 +180,31 @@ class AgentLoop:
                     "messages": messages,
                     "temperature": 0.2,
                     "max_tokens": 2000,
+                    "response_format": {"type": "json_object"} # Force strict JSON
                 },
                 timeout=30
             )
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"].strip()
 
-            # Parse JSON from the response (handle markdown code blocks)
-            content = re.sub(r'```json\s*', '', content)
-            content = re.sub(r'```\s*', '', content)
-
-            # Find the JSON object
-            match = re.search(r'\{[\s\S]*\}', content)
-            if match:
-                return json.loads(match.group())
-
-            print(f"[AGENT] Could not parse LLM response as JSON: {content[:200]}")
-            return None
+            # Parse JSON from the response
+            try:
+                # Strip markdown code blocks if the model still outputs them despite json_object mode
+                if content.startswith("```json"):
+                    content = content[7:]
+                if content.startswith("```"):
+                    content = content[3:]
+                if content.endswith("```"):
+                    content = content[:-3]
+                    
+                return json.loads(content.strip())
+            except json.JSONDecodeError:
+                # Fallback Regex to find the largest matching braces if there's trailing text
+                start = content.find('{')
+                end = content.rfind('}')
+                if start != -1 and end != -1:
+                    return json.loads(content[start:end+1])
+                raise
 
         except requests.exceptions.Timeout:
             print("[AGENT] LLM request timed out.")

@@ -1,0 +1,22 @@
+[
+  {
+    "role": "user",
+    "content": "on web",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Like, yeah... I can open Discord on the web for you. Let me just... uh... navigate to discord.com... and... yeah, we're here!",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "i'm going to go to bed.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Alright, sounds good... you're gonna get some rest... I'll be here when you wake up, ready to help with whatever you need... sweet dreams!",
+    "topic": "general"
+  }
+]

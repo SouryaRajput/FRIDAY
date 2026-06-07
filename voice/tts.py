@@ -653,11 +653,15 @@ def speak_audio(text, pause_ms=0):
             with tts_lock:
                 active_tts_tasks -= 1
 
-            if active_tts_tasks == 0 and audio_queue.empty() and not sm.pipeline_active:
+            if active_tts_tasks == 0 and audio_queue.empty():
                 if sm.current == AgentState.SPEAKING:
                     if getattr(sm, "handoff_to_sleep", False):
                         sm.transition(AgentState.SLEEPING)
                         sm.handoff_to_sleep = False
+                    elif getattr(sm, "waiting_for_followup", False):
+                        sm.transition(AgentState.LISTENING)
+                    elif getattr(sm, "pipeline_active", False):
+                        sm.transition(AgentState.SLEEPING)
                     else:
                         sm.transition(AgentState.LISTENING)
             
