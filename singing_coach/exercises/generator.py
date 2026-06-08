@@ -1,0 +1,252 @@
+"""
+Adaptive exercise generator.
+============================
+Produces fresh :class:`Exercise` instances tailored to the user's difficulty
+tier and (optionally) their comfortable vocal range. Four families:
+
+    * single-note  — sustain one pitch (tone matching, breath support)
+    * scale        — ascending/descending major or minor scales
+    * interval     — leap between two notes (the hardest pitch skill)
+    * melody       — short, musical phrases (incl. real songs)
+
+Difficulty controls range width, note count, tempo, leap size, accidentals and
+the pitch tolerance, so the same generator scales from "Sing A4" up to
+multi-octave expert phrases.
+"""
+
+from __future__ import annotations
+
+import random
+from typing import List, Optional, Tuple
+
+from singing_coach.exercises.models import (
+    Exercise, ExerciseType, Difficulty, NoteEvent,
+)
+from singing_coach.pitch import notes
+
+# Scale step patterns (semitone offsets from the root).
+MAJOR = [0, 2, 4, 5, 7, 9, 11, 12]
+NATURAL_MINOR = [0, 2, 3, 5, 7, 8, 10, 12]
+
+# Named intervals (semitones) grouped by rough difficulty.
+INTERVALS_EASY = [("Perfect 5th", 7), ("Octave", 12), ("Major 3rd", 4)]
+INTERVALS_MED = [("Perfect 4th", 5), ("Major 6th", 9), ("Minor 3rd", 3)]
+INTERVALS_HARD = [("Major 7th", 11), ("Tritone", 6), ("Minor 2nd", 1),
+                  ("Minor 6th", 8), ("Major 2nd", 2)]
+
+# A couple of well-known phrases (relative semitones, beats) so "Sing Happy
+# Birthday" etc. work out of the box. Transposed to a comfortable root.
+SONG_SNIPPETS = {
+    "Happy Birthday": [
+        (0, 0.75), (0, 0.25), (2, 1), (0, 1), (5, 1), (4, 2),
+    ],
+    "Twinkle, Twinkle": [
+        (0, 1), (0, 1), (7, 1), (7, 1), (9, 1), (9, 1), (7, 2),
+    ],
+    "Ode to Joy": [
+        (4, 1), (4, 1), (5, 1), (7, 1), (7, 1), (5, 1), (4, 1), (2, 1),
+    ],
+}
+
+
+# Difficulty → tuning knobs.
+_PROFILES = {
+    Difficulty.BEGINNER: dict(span=4,  notes=3, bpm=70,  tol=60, minor=False, accid=False),
+    Difficulty.EASY:     dict(span=7,  notes=5, bpm=80,  tol=50, minor=False, accid=False),
+    Difficulty.MEDIUM:   dict(span=12, notes=8, bpm=95,  tol=40, minor=True,  accid=False),
+    Difficulty.HARD:     dict(span=14, notes=8, bpm=110, tol=35, minor=True,  accid=True),
+    Difficulty.EXPERT:   dict(span=19, notes=10, bpm=130, tol=25, minor=True, accid=True),
+}
+
+
+class ExerciseGenerator:
+    """Creates exercises for a given difficulty within a vocal range."""
+
+    def __init__(self, low_midi: int = notes.note_name_to_midi("C3"),
+                 high_midi: int = notes.note_name_to_midi("C5"),
+                 seed: Optional[int] = None):
+        self.low_midi = low_midi
+        self.high_midi = high_midi
+        self._rng = random.Random(seed)
+
+    def set_range(self, low_midi: int, high_midi: int) -> None:
+        """Update the singer's comfortable range (e.g. learned from a warm-up)."""
+        if high_midi - low_midi >= 5:
+            self.low_midi, self.high_midi = low_midi, high_midi
+
+    # -- public API -------------------------------------------------------
+
+    def generate(self, difficulty: Difficulty,
+                 type_: Optional[ExerciseType] = None) -> Exercise:
+        """Generate one exercise. If `type_` is None, pick one appropriate to
+        the difficulty (beginners get more single-notes; experts more melodies)."""
+        if type_ is None:
+            type_ = self._weighted_type(difficulty)
+        builder = {
+            ExerciseType.SINGLE_NOTE: self._single_note,
+            ExerciseType.SCALE: self._scale,
+            ExerciseType.INTERVAL: self._interval,
+            ExerciseType.MELODY: self._melody,
+        }[type_]
+        return builder(difficulty)
+
+    def drill_for_notes(self, midi_a: int, midi_b: int,
+                        difficulty: Difficulty, repeats: int = 4) -> Exercise:
+        """Build a targeted transition drill (used by the coaching engine):
+        a→b→a→b… so the singer rehearses a specific weak interval."""
+        beat = 60.0 / _PROFILES[difficulty]["bpm"]
+        events, t = [], 0.0
+        for i in range(repeats * 2):
+            midi = midi_a if i % 2 == 0 else midi_b
+            events.append(NoteEvent(midi, t, beat))
+            t += beat
+        return Exercise(
+            type=ExerciseType.INTERVAL,
+            title=f"{notes.midi_to_note_name(midi_a)} ↔ {notes.midi_to_note_name(midi_b)} drill",
+            instruction=f"Alternate cleanly between {notes.midi_to_note_name(midi_a)} "
+                        f"and {notes.midi_to_note_name(midi_b)}.",
+            events=events, difficulty=difficulty,
+            tempo_bpm=_PROFILES[difficulty]["bpm"],
+            tolerance_cents=_PROFILES[difficulty]["tol"],
+            tags=["drill", "transition"],
+        )
+
+    # -- builders ---------------------------------------------------------
+
+    def _single_note(self, difficulty: Difficulty) -> Exercise:
+        p = _PROFILES[difficulty]
+        midi = self._pick_root(p["span"])
+        # Longer holds at higher difficulty test breath control.
+        dur = 2.5 + 0.5 * difficulty.level
+        return Exercise(
+            type=ExerciseType.SINGLE_NOTE,
+            title=f"Sing {notes.midi_to_note_name(midi)}",
+            instruction=f"Sing and hold {notes.midi_to_note_name(midi)} "
+                        f"steadily for {dur:.0f} seconds.",
+            events=[NoteEvent(midi, 0.0, dur)],
+            difficulty=difficulty, tempo_bpm=p["bpm"], tolerance_cents=p["tol"],
+            tags=["sustain", "tone-matching"],
+        )
+
+    def _scale(self, difficulty: Difficulty) -> Exercise:
+        p = _PROFILES[difficulty]
+        pattern = NATURAL_MINOR if (p["minor"] and self._rng.random() < 0.5) else MAJOR
+        kind = "minor" if pattern is NATURAL_MINOR else "major"
+        n = min(p["notes"], len(pattern))
+        root = self._pick_root(pattern[n - 1])
+        steps = pattern[:n]
+        descend = self._rng.random() < 0.4 and difficulty.level >= 2
+
+        beat = 60.0 / p["bpm"]
+        seq = steps + steps[::-1][1:] if descend else steps
+        events = [NoteEvent(root + s, i * beat, beat) for i, s in enumerate(seq)]
+        direction = "up and back down" if descend else "ascending"
+        return Exercise(
+            type=ExerciseType.SCALE,
+            title=f"{notes.midi_to_note_name(root)} {kind.title()} Scale",
+            instruction=f"Sing the {notes.midi_to_note_name(root)} {kind} scale "
+                        f"{direction}, one note per beat.",
+            events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
+            tolerance_cents=p["tol"], tags=["scale", kind],
+        )
+
+    def _interval(self, difficulty: Difficulty) -> Exercise:
+        p = _PROFILES[difficulty]
+        pool = INTERVALS_EASY[:]
+        if difficulty.level >= 2:
+            pool += INTERVALS_MED
+        if difficulty.level >= 3:
+            pool += INTERVALS_HARD
+        name, semis = self._rng.choice(pool)
+        root = self._pick_root(semis)
+        beat = 60.0 / p["bpm"]
+        # root → target → root, so the leap is heard both directions.
+        events = [
+            NoteEvent(root, 0.0, beat),
+            NoteEvent(root + semis, beat, beat),
+            NoteEvent(root, 2 * beat, beat),
+        ]
+        return Exercise(
+            type=ExerciseType.INTERVAL,
+            title=f"{name} Interval",
+            instruction=f"Sing {notes.midi_to_note_name(root)}, leap up a {name} "
+                        f"to {notes.midi_to_note_name(root + semis)}, then return.",
+            events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
+            tolerance_cents=p["tol"], tags=["interval", name.lower()],
+        )
+
+    def _melody(self, difficulty: Difficulty) -> Exercise:
+        p = _PROFILES[difficulty]
+        beat = 60.0 / p["bpm"]
+        # Beginners/easy get a known song; harder tiers get generated phrases.
+        if difficulty.level <= 1 or self._rng.random() < 0.5:
+            title, snippet = self._rng.choice(list(SONG_SNIPPETS.items()))
+            top = max(s for s, _ in snippet)
+            root = self._pick_root(top)
+            events, t = [], 0.0
+            for semi, beats in snippet:
+                events.append(NoteEvent(root + semi, t, beats * beat))
+                t += beats * beat
+            return Exercise(
+                type=ExerciseType.MELODY, title=f"Sing {title}",
+                instruction=f"Sing the opening of “{title}”.",
+                events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
+                tolerance_cents=p["tol"], tags=["melody", "song"],
+            )
+        return self._random_melody(difficulty)
+
+    def _random_melody(self, difficulty: Difficulty) -> Exercise:
+        """A stepwise-biased random walk on a scale — musical, not arbitrary."""
+        p = _PROFILES[difficulty]
+        pattern = MAJOR
+        root = self._pick_root(p["span"])
+        degrees = [s for s in pattern if s <= p["span"]]
+        beat = 60.0 / p["bpm"]
+        n = p["notes"]
+        idx = 0
+        events, t = [], 0.0
+        for _ in range(n):
+            semi = degrees[idx]
+            events.append(NoteEvent(root + semi, t, beat))
+            t += beat
+            # Prefer small steps; occasional leaps at higher difficulty.
+            move = self._rng.choice([-1, 1]) if self._rng.random() < 0.75 \
+                else self._rng.choice([-2, 2, 3])
+            idx = int(min(max(idx + move, 0), len(degrees) - 1))
+        return Exercise(
+            type=ExerciseType.MELODY, title="Melodic Phrase",
+            instruction="Sing this short phrase, matching each note.",
+            events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
+            tolerance_cents=p["tol"], tags=["melody", "generated"],
+        )
+
+    # -- helpers ----------------------------------------------------------
+
+    def _pick_root(self, headroom: int) -> int:
+        """Pick a comfortable root that leaves `headroom` semitones below the
+        top of the range, centred toward the middle of the voice."""
+        lo = self.low_midi
+        hi = max(self.low_midi, self.high_midi - max(headroom, 0))
+        if hi <= lo:
+            return lo
+        # Bias toward the central third of the range (most comfortable).
+        centre = (lo + hi) // 2
+        spread = max(1, (hi - lo) // 3)
+        midi = int(self._rng.gauss(centre, spread))
+        return int(min(max(midi, lo), hi))
+
+    def _weighted_type(self, difficulty: Difficulty) -> ExerciseType:
+        weights = {
+            Difficulty.BEGINNER: [(ExerciseType.SINGLE_NOTE, 5), (ExerciseType.INTERVAL, 2),
+                                  (ExerciseType.SCALE, 2), (ExerciseType.MELODY, 1)],
+            Difficulty.EASY:     [(ExerciseType.SINGLE_NOTE, 3), (ExerciseType.SCALE, 3),
+                                  (ExerciseType.INTERVAL, 3), (ExerciseType.MELODY, 2)],
+            Difficulty.MEDIUM:   [(ExerciseType.SCALE, 3), (ExerciseType.INTERVAL, 3),
+                                  (ExerciseType.MELODY, 3), (ExerciseType.SINGLE_NOTE, 1)],
+            Difficulty.HARD:     [(ExerciseType.INTERVAL, 3), (ExerciseType.MELODY, 4),
+                                  (ExerciseType.SCALE, 2), (ExerciseType.SINGLE_NOTE, 1)],
+            Difficulty.EXPERT:   [(ExerciseType.MELODY, 5), (ExerciseType.INTERVAL, 3),
+                                  (ExerciseType.SCALE, 2)],
+        }[difficulty]
+        population = [t for t, w in weights for _ in range(w)]
+        return self._rng.choice(population)

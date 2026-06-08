@@ -26,7 +26,8 @@ Categorize the user's speech into one of the following intents:
 9. "deep_research": Deep planning, comparisons, budgeting, or generating detailed research reports on any topic. Triggered when the user asks to "plan", "compare", "research", "budget", or "find the cheapest" options. Examples: "Plan a trip to Switzerland under 3 lakh rupees", "Compare iPhone 15 and 16 features", "Deep research the history of Rome".
 10. "jee_practice": The user explicitly asks to start a JEE practice session, practice MCQs, or open the JEE practice arena.
 11. "internet_detective": The user wants to investigate a company (stock analysis, financials, future plans, investment analysis), research a person (biography, career, social presence), or analyze a conversation/person they are chatting with on screen (personality profiling, reply suggestions). Use sub-types: "company" for company/stock analysis, "person" for individual research, "conversation" for analyzing chat messages and suggesting replies. Examples: "analyse Tesla", "who is Elon Musk", "analyse this person", "suggest a reply", "how does this person talk", "hook this person".
-12. "general": General conversation, answering academic questions, explaining concepts normally, or anything else.
+12. "singing_coach": The user explicitly asks to start the singing coach, do a vocal warm-up, practice singing, or train their pitch/voice. Examples: "open the singing coach", "I want to practice singing", "let's do a vocal warm-up", "help me train my pitch", "start singing practice".
+13. "general": General conversation, answering academic questions, explaining concepts normally, or anything else.
 
 IMPORTANT: 
 - For live info/news, classify as "web_search". 

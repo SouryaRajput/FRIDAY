@@ -1,0 +1,22 @@
+[
+  {
+    "role": "user",
+    "content": "no, but i sense .",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "You sense something, huh? Like a gut feeling or a hunch...?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "try and sit down there.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Uh, okay... I'm a virtual AI, I don't have a physical body, so... I'm already \"sitting\" with you here in this conversation.",
+    "topic": "general"
+  }
+]

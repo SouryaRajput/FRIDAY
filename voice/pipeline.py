@@ -390,6 +390,7 @@ RULES:
         "screen", "click", "type", "press", "read", "look", 
         "open", "launch", "close", "workspace", 
         "study", "simulate", "animate", "teach",
+        "sing", "singing", "vocal", "vocals", "warm up", "warmup", "pitch",
         "search", "news", "weather", 
         "server", "deploy", "dns", "database", "check",
         "go to", "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
@@ -532,6 +533,20 @@ def handle_intent(data):
         except Exception as e:
             print(f"Failed to launch JEE Practice Arena: {e}")
             speech_queue.put("I couldn't launch the Practice Arena.")
+        return
+
+    elif intent == "singing_coach":
+        speech_queue.put("Opening the Singing Coach. Let's warm up your voice!")
+        import subprocess
+        import os
+        workspace_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            subprocess.Popen(["python3", "-m", "singing_coach.launch"], cwd=workspace_dir)
+        except Exception as e:
+            print(f"Failed to launch Singing Coach: {e}")
+            speech_queue.put("I couldn't launch the Singing Coach.")
+        # Put ORION to sleep so the mic is free for singing.
+        sm.handoff_to_sleep = True
         return
 
     elif intent == "web_search":

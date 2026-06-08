@@ -29,3 +29,14 @@ manim
 pygame
 sympy
 numpy
+
+# Singing Coach
+#   Required: real-time pitch graph + mic capture + DSP
+pyqtgraph
+sounddevice
+scipy
+#   Optional pitch backends (auto-detected; the built-in NumPy YIN works without
+#   them). librosa/torchcrepe need numba/llvmlite and may not build everywhere.
+# librosa
+# torchcrepe
+

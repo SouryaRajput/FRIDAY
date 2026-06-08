@@ -1,0 +1,150 @@
+"""
+Coaching card.
+==============
+The teaching surface — what makes this a coach, not a scorer. Renders the
+:class:`CoachingFeedback`: a headline, a one-line summary, any praise, and the
+prioritised what/why/how tips, each with its concrete drill and a button to
+practise that drill immediately.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QFrame,
+)
+from PyQt6.QtCore import Qt, pyqtSignal
+
+from singing_coach.theme import Color, Font, Space, Radius, ghost_button_qss
+from singing_coach.ui.components import Card, heading, caption
+from singing_coach.coaching.engine import CoachingFeedback, CoachingTip, Drill
+
+
+_SEVERITY_COLOR = {
+    "bad": Color.DANGER,
+    "warn": Color.WARN,
+    "info": Color.INFO,
+    "good": Color.SUCCESS,
+}
+
+
+class TipWidget(QFrame):
+    """One what/why/how coaching tip with an optional 'practise this' button."""
+
+    practise = pyqtSignal(object)   # emits the Drill
+
+    def __init__(self, tip: CoachingTip, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        color = _SEVERITY_COLOR.get(tip.severity, Color.INFO)
+        self.setStyleSheet(
+            f"QFrame {{ background-color: {Color.SURFACE_2}; "
+            f"border-left: 3px solid {color}; border-radius: {Radius.MD}px; }}")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(Space.MD, Space.MD, Space.MD, Space.MD)
+        lay.setSpacing(8)
+
+        title = QLabel(tip.title)
+        title.setWordWrap(True)
+        title.setStyleSheet(
+            f"color: {color}; font-size: {Font.H2}px; font-weight: 700; "
+            f"background: transparent; border: none;")
+        lay.addWidget(title)
+
+        for label, text in (("What", tip.what), ("Why", tip.why), ("How", tip.how)):
+            lay.addWidget(self._line(label, text, color))
+
+        if tip.drills:
+            drill = tip.drills[0]
+            row = QHBoxLayout()
+            drill_lbl = QLabel(f"🎯 {drill.text}")
+            drill_lbl.setWordWrap(True)
+            drill_lbl.setStyleSheet(
+                f"color: {Color.TEXT}; font-size: {Font.SMALL}px; "
+                f"background: {Color.rgba(color, 0.10)}; border: none; "
+                f"border-radius: 10px; padding: 10px 12px;")
+            row.addWidget(drill_lbl, stretch=1)
+            if drill.exercise is not None:
+                btn = QPushButton("Practise")
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setStyleSheet(ghost_button_qss())
+                btn.clicked.connect(lambda: self.practise.emit(drill))
+                row.addWidget(btn, alignment=Qt.AlignmentFlag.AlignVCenter)
+            lay.addLayout(row)
+
+    @staticmethod
+    def _line(label: str, text: str, color: str) -> QLabel:
+        lbl = QLabel(f'<span style="color:{color}; font-weight:700;">{label}:</span> '
+                     f'<span style="color:{Color.TEXT_MUTED};">{text}</span>')
+        lbl.setWordWrap(True)
+        lbl.setTextFormat(Qt.TextFormat.RichText)
+        lbl.setStyleSheet(f"font-size: {Font.BODY}px; background: transparent; border: none;")
+        return lbl
+
+
+class CoachingCard(Card):
+    """Scrollable card holding the full coaching feedback."""
+
+    practise = pyqtSignal(object)   # re-emits a Drill chosen by the user
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent, surface=Color.SURFACE)
+        b = self.body()
+        b.addWidget(caption("PERSONALISED COACHING", Color.TEXT_FAINT, Font.SMALL, 2.0))
+
+        self._headline = heading("Your coaching will appear here", Font.H1)
+        self._headline.setWordWrap(True)
+        b.addWidget(self._headline)
+
+        self._summary = QLabel("Pick an exercise and sing — I'll tell you exactly "
+                               "what to work on and how.")
+        self._summary.setWordWrap(True)
+        self._summary.setStyleSheet(
+            f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; background: transparent;")
+        b.addWidget(self._summary)
+
+        # Praise row.
+        self._praise = QLabel("")
+        self._praise.setWordWrap(True)
+        self._praise.setTextFormat(Qt.TextFormat.RichText)
+        self._praise.setStyleSheet(
+            f"color: {Color.SUCCESS}; font-size: {Font.SMALL}px; background: transparent;")
+        self._praise.hide()
+        b.addWidget(self._praise)
+
+        # Scrollable tip list.
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setStyleSheet("background: transparent;")
+        self._tips_host = QWidget()
+        self._tips_host.setStyleSheet("background: transparent;")
+        self._tips_layout = QVBoxLayout(self._tips_host)
+        self._tips_layout.setContentsMargins(0, 0, 0, 0)
+        self._tips_layout.setSpacing(Space.SM)
+        self._tips_layout.addStretch()
+        self._scroll.setWidget(self._tips_host)
+        b.addWidget(self._scroll, stretch=1)
+
+    def show_feedback(self, feedback: CoachingFeedback):
+        self._headline.setText(feedback.headline)
+        self._summary.setText(feedback.summary)
+
+        if feedback.praise:
+            self._praise.setText("  ".join(f"✓ {p}" for p in feedback.praise))
+            self._praise.show()
+        else:
+            self._praise.hide()
+
+        self._clear_tips()
+        for tip in feedback.tips:
+            w = TipWidget(tip)
+            w.practise.connect(self.practise.emit)
+            self._tips_layout.insertWidget(self._tips_layout.count() - 1, w)
+
+    def _clear_tips(self):
+        while self._tips_layout.count() > 1:
+            item = self._tips_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
