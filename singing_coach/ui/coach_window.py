@@ -22,12 +22,14 @@ embedded into ORION's desktop shell later.
 from __future__ import annotations
 
 import time
+from datetime import date
 from typing import Optional
 
 import numpy as np
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QComboBox, QStackedWidget,
 )
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QObject
 
@@ -43,12 +45,20 @@ from singing_coach.ui.coaching_card import CoachingCard
 
 from singing_coach.audio import MicCapture, PitchWorker, AudioDevice, DEFAULT_SR
 from singing_coach.audio.playback import ExamplePlayer
-from singing_coach.pitch import get_detector, analyse, available_backends
-from singing_coach.scoring import score as score_take, ScoreReport
+from singing_coach.pitch import (
+    get_detector, analyse, assess_range, available_backends,
+)
+from singing_coach.scoring import score_mode, ScoreReport
 from singing_coach.coaching import CoachingEngine
 from singing_coach.exercises import ExerciseGenerator, Difficulty, Exercise
+from singing_coach.exercises.timeline import exercise_to_timeline
+from singing_coach.domain import TrainingMode
+from singing_coach.pitch.guidance import PitchGuidanceEngine
 from singing_coach.progression import (
-    CoachDatabase, EloEngine, SessionRecord,
+    AdaptiveLearningEngine, CoachDatabase, EloEngine, SessionRecord,
+)
+from singing_coach.ui.v2_panels import (
+    HomePanel, ProfilePanel, ProgressPanel, RangePanel,
 )
 
 
@@ -63,7 +73,7 @@ RECORD_TAIL_SECONDS = 0.8     # keep recording briefly after the exercise ends
 
 class _AnalysisWorker(QObject):
     """Runs whole-take detection + scoring off the GUI thread."""
-    done = pyqtSignal(object, object)   # (PitchTrack, ScoreReport)
+    done = pyqtSignal(object, object, object)  # track, report, attempt
     failed = pyqtSignal(str)
 
     def __init__(self, detector, signal: np.ndarray, sr: int, exercise: Exercise):
@@ -77,8 +87,8 @@ class _AnalysisWorker(QObject):
         try:
             estimates = self._detector.detect_track(self._signal, self._sr)
             track = analyse(estimates)
-            report = score_take(track, self._exercise)
-            self.done.emit(track, report)
+            report, attempt = score_mode(track, self._exercise)
+            self.done.emit(track, report, attempt)
         except Exception as exc:   # never let analysis crash the app
             self.failed.emit(str(exc))
 
@@ -101,8 +111,10 @@ class SingingCoachWindow(QWidget):
         self.generator = ExerciseGenerator(
             low_midi=self.profile.range_low, high_midi=self.profile.range_high)
         self.coach = CoachingEngine(self.generator)
+        self.learning = AdaptiveLearningEngine()
         self.detector = get_detector()
         self.sr = DEFAULT_SR
+        self.guidance = PitchGuidanceEngine()
 
         # -- audio + live pitch thread --
         self.capture = MicCapture(sample_rate=self.sr)
@@ -126,6 +138,7 @@ class SingingCoachWindow(QWidget):
         self.current_exercise: Optional[Exercise] = None
         self._recording_t0 = 0.0
         self._analysis_thread: Optional[QThread] = None
+        self._last_attempt = None
         self._auto_stop_timer = QTimer(self)
         self._auto_stop_timer.setSingleShot(True)
         self._auto_stop_timer.timeout.connect(self._stop_recording)
@@ -135,7 +148,9 @@ class SingingCoachWindow(QWidget):
 
         self._build_ui()
         self._refresh_header()
-        self._load_exercise(self.generator.generate(self.profile.difficulty_enum))
+        self._refresh_v2_views()
+        self._load_exercise(self.generator.generate_mode(
+            self.profile.difficulty_enum, TrainingMode.PITCH_MATCH))
 
     # ── UI construction ───────────────────────────────────────────────
 
@@ -147,12 +162,42 @@ class SingingCoachWindow(QWidget):
         self.header = Header()
         root.addWidget(self.header)
 
+        nav = QHBoxLayout()
+        self._nav_buttons = []
+        for index, title in enumerate(("Home", "Train", "Progress", "Range", "Profile")):
+            button = QPushButton(title)
+            button.setStyleSheet(ghost_button_qss())
+            button.clicked.connect(
+                lambda checked=False, page=index: self._show_page(page))
+            nav.addWidget(button)
+            self._nav_buttons.append(button)
+        nav.addStretch()
+        root.addLayout(nav)
+
+        self.pages = QStackedWidget()
+        self.home_panel = HomePanel(self._start_plan_mode)
+        self.progress_panel = ProgressPanel()
+        self.range_panel = RangePanel(
+            lambda: self._start_plan_mode(TrainingMode.RANGE_TEST.value))
+        self.profile_panel = ProfilePanel(
+            self._switch_profile, self._create_profile)
+        self.pages.addWidget(self.home_panel)
+
+        training = QWidget()
+        training_root = QVBoxLayout(training)
+        training_root.setContentsMargins(0, 0, 0, 0)
         body = QHBoxLayout()
         body.setSpacing(Space.LG)
 
         body.addLayout(self._build_left_column(), stretch=6)
         body.addLayout(self._build_right_column(), stretch=5)
-        root.addLayout(body, stretch=1)
+        training_root.addLayout(body)
+        self.pages.addWidget(training)
+        self.pages.addWidget(self.progress_panel)
+        self.pages.addWidget(self.range_panel)
+        self.pages.addWidget(self.profile_panel)
+        root.addWidget(self.pages, stretch=1)
+        self.pages.setCurrentIndex(1)
 
     def _build_left_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
@@ -167,6 +212,16 @@ class SingingCoachWindow(QWidget):
         top.addStretch()
         self.difficulty_pill = Pill("Easy", Color.ACCENT)
         self.type_pill = Pill("", Color.INFO)
+        self.mode_combo = QComboBox()
+        for mode in (
+                TrainingMode.PITCH_MATCH, TrainingMode.SUSTAIN,
+                TrainingMode.INTERVAL_REPEAT, TrainingMode.INTERVAL_IDENTIFY,
+                TrainingMode.SEQUENCE, TrainingMode.SCALE,
+                TrainingMode.RANGE_TEST):
+            self.mode_combo.addItem(mode.value.replace("_", " ").title(),
+                                    mode.value)
+        self.mode_combo.currentIndexChanged.connect(self._mode_changed)
+        top.addWidget(self.mode_combo)
         top.addWidget(self.type_pill)
         top.addWidget(self.difficulty_pill)
         b.addLayout(top)
@@ -185,6 +240,16 @@ class SingingCoachWindow(QWidget):
         self.note_chips.setWordWrap(True)
         self.note_chips.setTextFormat(Qt.TextFormat.RichText)
         b.addWidget(self.note_chips)
+
+        self.interval_answer = QComboBox()
+        self.interval_answer.addItem("Choose the interval you heard", "")
+        for name in (
+                "minor 2nd", "major 2nd", "minor 3rd", "major 3rd",
+                "perfect 4th", "perfect 5th", "minor 6th", "major 6th",
+                "octave"):
+            self.interval_answer.addItem(name.title(), name)
+        self.interval_answer.hide()
+        b.addWidget(self.interval_answer)
 
         # --- Hear-an-example button ---
         ex_row = QHBoxLayout()
@@ -213,6 +278,12 @@ class SingingCoachWindow(QWidget):
             f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; "
             f"font-weight: 600; background: transparent; letter-spacing: 0.5px;")
         mic_row.addWidget(self.state_label)
+        self.guidance_label = QLabel("Listen, then match the target")
+        self.guidance_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.guidance_label.setStyleSheet(
+            f"color:{Color.INFO}; font-size:{Font.H1}px; font-weight:800; "
+            "background:transparent;")
+        mic_row.addWidget(self.guidance_label)
         b.addLayout(mic_row)
 
         col.addWidget(ex_card)
@@ -269,6 +340,12 @@ class SingingCoachWindow(QWidget):
     def _load_exercise(self, exercise: Exercise):
         self.example_player.stop()
         self.current_exercise = exercise
+        mode = exercise.training_mode or exercise_to_timeline(exercise).mode.value
+        index = self.mode_combo.findData(mode)
+        if index >= 0:
+            self.mode_combo.blockSignals(True)
+            self.mode_combo.setCurrentIndex(index)
+            self.mode_combo.blockSignals(False)
         self.exercise_title.setText(exercise.title)
         self.exercise_instruction.setText(exercise.instruction)
         self.difficulty_pill.setText(exercise.difficulty.value)
@@ -280,14 +357,28 @@ class SingingCoachWindow(QWidget):
             f'font-weight:700; font-size:{Font.SMALL}px;">{n}</span>'
             for n in exercise.note_names[:16])
         self.note_chips.setText(chips)
+        self.interval_answer.setVisible(
+            mode == TrainingMode.INTERVAL_IDENTIFY.value)
+        self.interval_answer.setCurrentIndex(0)
 
         self.monitor.set_exercise(exercise)
+        self.guidance.reset()
+        self.guidance.tolerance_cents = min(15.0, exercise.tolerance_cents)
+        self.guidance_label.setText("Listen, then match the target")
         self.results.show_placeholder()
         self._set_state(MicState.IDLE)
 
     def _next_exercise(self):
-        nxt = self.generator.generate(self.profile.difficulty_enum)
+        mode = TrainingMode(self.mode_combo.currentData())
+        nxt = self.generator.generate_mode(self.profile.difficulty_enum, mode)
         self._load_exercise(nxt)
+
+    def _mode_changed(self):
+        if not hasattr(self, "mode_combo"):
+            return
+        mode = TrainingMode(self.mode_combo.currentData())
+        self._load_exercise(
+            self.generator.generate_mode(self.profile.difficulty_enum, mode))
 
     def _retry(self):
         if self.current_exercise:
@@ -315,6 +406,7 @@ class SingingCoachWindow(QWidget):
                                  "and try again.")
             return
         self.example_player.stop()       # never record over the example playback
+        self.guidance.reset()
         self.monitor.reset()
         self.results.show_placeholder()
         self._set_state(MicState.LISTENING)
@@ -361,6 +453,10 @@ class SingingCoachWindow(QWidget):
         self._run_analysis(signal)
 
     def _run_analysis(self, signal: np.ndarray):
+        if (self.current_exercise.training_mode ==
+                TrainingMode.INTERVAL_IDENTIFY.value):
+            self.current_exercise.identified_interval = (
+                self.interval_answer.currentData())
         self._analysis_thread = QThread(self)
         worker = _AnalysisWorker(self.detector, signal, self.sr,
                                  self.current_exercise)
@@ -375,16 +471,27 @@ class SingingCoachWindow(QWidget):
 
     # ── results handling ──────────────────────────────────────────────
 
-    def _on_analysis_done(self, track, report: ScoreReport):
+    def _on_analysis_done(self, track, report: ScoreReport, attempt):
         self._set_state(MicState.FEEDBACK)
         self.state_label.setText("Tap to sing again")
-        self.results.show_report(report)
+        self._last_attempt = attempt
+        self.results.show_attempt(report, attempt)
 
-        feedback = self.coach.coach(report, self.current_exercise)
+        feedback = self.coach.coach(report, self.current_exercise, attempt)
         self.coaching.show_feedback(feedback)
 
         if report.valid:
-            self._record_progress(report)
+            if attempt.mode == TrainingMode.RANGE_TEST:
+                assessment = assess_range(track)
+                if assessment.confidence >= 0.55:
+                    self.db.save_range_assessment(
+                        self.profile.singer_id, assessment)
+                    self.profile.range_low = assessment.comfortable_low
+                    self.profile.range_high = assessment.comfortable_high
+                    self.generator.set_range(
+                        assessment.comfortable_low,
+                        assessment.comfortable_high)
+            self._record_progress(report, attempt)
 
     def _on_analysis_failed(self, message: str):
         self._set_state(MicState.IDLE)
@@ -393,36 +500,56 @@ class SingingCoachWindow(QWidget):
             ScoreReport(valid=False,
                         message=f"Something went wrong while analysing: {message}"))
 
-    def _record_progress(self, report: ScoreReport):
+    def _record_progress(self, report: ScoreReport, attempt):
         """Update ELO, difficulty, streak and persist the session."""
         diff = self.profile.difficulty_enum
         upd = EloEngine.update(self.profile.rating, diff, report.overall)
         self.profile.rating = upd.new_rating
         self.profile.total_sessions += 1
         self.profile.best_overall = max(self.profile.best_overall, report.overall)
+        update = self.learning.update(
+            attempt, self.db.get_skill_states(self.profile.singer_id))
+        self.profile.xp += update.xp_earned
 
         next_diff, reason = EloEngine.adapt_difficulty(diff, upd.new_rating,
                                                        report.overall)
         self.profile.difficulty = next_diff.value
-        self.profile.streak = self.db.touch_streak()
+        self.profile.streak = self.db.touch_streak(
+            singer_id=self.profile.singer_id)
+        self.profile.last_practice = date.today().isoformat()
         self.db.save_profile(self.profile)
 
-        self.db.log_session(SessionRecord(
+        legacy = SessionRecord(
             timestamp=_now_iso(), exercise_type=self.current_exercise.type.value,
             title=self.current_exercise.title, difficulty=diff.value,
             pitch=report.pitch, rhythm=report.rhythm,
             consistency=report.consistency, overall=report.overall,
             rating_after=upd.new_rating,
-        ), diagnostics=_diag_to_dict(report))
+        )
+        self.db.log_session(legacy, diagnostics=_diag_to_dict(report))
+        timeline = exercise_to_timeline(self.current_exercise)
+        self.db.save_exercise(timeline)
+        attempt_id = self.db.log_attempt(
+            self.profile.singer_id, timeline, attempt, diff.value,
+            self.current_exercise.title, legacy)
+        for state in update.states:
+            self.db.save_skill_state(self.profile.singer_id, state)
+        for key, strength in update.mistake_patterns.items():
+            self.db.upsert_mistake_pattern(
+                self.profile.singer_id, key, strength, attempt.confidence)
+        for achievement in update.achievements:
+            self.db.record_achievement(
+                self.profile.singer_id, achievement, attempt_id)
 
         self._refresh_header()
+        self._refresh_v2_views(regenerate_plan=True)
         # Surface the difficulty change inline.
         if next_diff != diff:
             self.state_label.setText(reason)
 
     def _refresh_header(self):
         self.header.update_stats(
-            EloEngine.skill_level(self.profile.rating),
+            self.learning.rank_for_xp(self.profile.xp),
             self.profile.rating, self.profile.streak)
         self.difficulty_pill.setText(self.profile.difficulty_enum.value)
 
@@ -436,6 +563,15 @@ class SingingCoachWindow(QWidget):
         if self.mic.state == MicState.RECORDING:
             t = time.monotonic() - self._recording_t0
             self.monitor.push(t, est.frequency, est.confidence)
+            target = self.current_exercise.reference_midi_at(t)
+            cue = self.guidance.update(est.frequency, target, est.confidence)
+            if cue is not None:
+                symbol = {"raise": "↑", "lower": "↓", "hold": "●"}[cue.direction]
+                self.guidance_label.setText(f"{symbol}  {cue.text}")
+                color = Color.SUCCESS if cue.in_tune else Color.INFO
+                self.guidance_label.setStyleSheet(
+                    f"color:{color}; font-size:{Font.H1}px; font-weight:800; "
+                    "background:transparent;")
 
     def _on_level(self, level: float):
         self.mic.set_level(level)
@@ -461,6 +597,48 @@ class SingingCoachWindow(QWidget):
         self.retry_btn.setEnabled(state in (MicState.IDLE, MicState.FEEDBACK))
         if hasattr(self, "example_btn") and ExamplePlayer.available():
             self.example_btn.setEnabled(state in (MicState.IDLE, MicState.FEEDBACK))
+
+    # ── v2 shell --------------------------------------------------------
+
+    def _show_page(self, index: int):
+        self.pages.setCurrentIndex(index)
+
+    def _start_plan_mode(self, mode_value: str):
+        mode = TrainingMode(mode_value)
+        index = self.mode_combo.findData(mode.value)
+        if index >= 0:
+            self.mode_combo.setCurrentIndex(index)
+        self.pages.setCurrentIndex(1)
+
+    def _refresh_v2_views(self, regenerate_plan: bool = False):
+        states = self.db.get_skill_states(self.profile.singer_id)
+        plan = None if regenerate_plan else self.db.get_training_plan(
+            self.profile.singer_id)
+        if plan is None:
+            plan = self.learning.build_daily_plan(self.profile.singer_id, states)
+            self.db.save_training_plan(plan)
+        self.home_panel.set_plan(plan)
+        self.progress_panel.set_data(
+            states, self.db.analytics_summary(self.profile.singer_id),
+            self.db.unlocked_achievements(self.profile.singer_id))
+        self.profile_panel.set_profiles(
+            self.db.list_profiles(), self.profile.singer_id)
+
+    def _switch_profile(self, singer_id):
+        if singer_id is None or singer_id == self.profile.singer_id:
+            return
+        self.profile = self.db.get_profile(int(singer_id))
+        self.generator.set_range(self.profile.range_low, self.profile.range_high)
+        self._refresh_header()
+        self._refresh_v2_views()
+        self._next_exercise()
+
+    def _create_profile(self, display_name: str):
+        self.profile = self.db.create_profile(display_name)
+        self.generator.set_range(self.profile.range_low, self.profile.range_high)
+        self._refresh_header()
+        self._refresh_v2_views()
+        self._next_exercise()
 
     def closeEvent(self, event):
         try:

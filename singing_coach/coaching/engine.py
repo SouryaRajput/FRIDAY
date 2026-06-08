@@ -69,12 +69,15 @@ class CoachingEngine:
 
     # ── public API ───────────────────────────────────────────────────
 
-    def coach(self, report: ScoreReport, exercise: Exercise) -> CoachingFeedback:
+    def coach(self, report: ScoreReport, exercise: Exercise,
+              attempt=None) -> CoachingFeedback:
         if not report.valid:
             return self._coach_invalid(report)
 
         diag = report.diagnostics
         tips = self._build_tips(diag, exercise)
+        if attempt is not None:
+            tips.extend(self._landing_tips(attempt))
         praise = self._build_praise(report, diag)
 
         # Prioritise by severity then keep it focused.
@@ -86,6 +89,41 @@ class CoachingEngine:
         summary = self._summary(report, diag, tips)
         return CoachingFeedback(headline=headline, summary=summary,
                                 tips=tips, praise=praise)
+
+    def _landing_tips(self, attempt) -> List[CoachingTip]:
+        landing = attempt.diagnostics.get("landing") or {}
+        if float(landing.get("confidence", 0.0)) < 0.45:
+            return []
+        direction = landing.get("direction")
+        initial = abs(float(landing.get("initial_error_cents", 0.0)))
+        if direction == "below" and initial >= 45:
+            return [CoachingTip(
+                "Aim higher before you begin",
+                what=f"You approached the target from about {initial:.0f} cents below.",
+                why="Your ear found the note after the voice had already launched.",
+                how="Hear the target internally, take a silent breath, then begin "
+                    "directly on the pitch instead of sliding up to it.",
+                severity="warn",
+            )]
+        if direction == "above" and initial >= 45:
+            return [CoachingTip(
+                "Use a lighter launch",
+                what=f"You began about {initial:.0f} cents above the target.",
+                why="Extra pressure at onset can push the first instant sharp.",
+                how="Relax the jaw, use less force, and imagine placing the note "
+                    "rather than reaching for it.",
+                severity="warn",
+            )]
+        if float(landing.get("overshoot_cents", 0.0)) >= 150:
+            return [CoachingTip(
+                "Reduce the overshoot",
+                what="You crossed beyond the target before correcting.",
+                why="The pitch movement carried more momentum than the interval needed.",
+                how="Practise the move slowly, stop exactly on the target, then "
+                    "increase speed while keeping the landing clean.",
+                severity="warn",
+            )]
+        return []
 
     # ── invalid / edge-case takes ────────────────────────────────────
 

@@ -279,7 +279,8 @@ class Scorer:
             heights = notes.freq_array_to_midi(track.freqs)[both]
             errs = signed[both]
             if np.std(heights) > 1.0:
-                diag.pitch_slope = float(np.corrcoef(heights, errs)[0, 1])
+                if np.std(errs) > 1e-6:
+                    diag.pitch_slope = float(np.corrcoef(heights, errs)[0, 1])
                 hi_mask = heights >= np.median(heights)
                 diag.high_note_bias = float(np.mean(errs[hi_mask]))
                 if diag.high_note_bias <= -25 and diag.pitch_slope < -0.2:

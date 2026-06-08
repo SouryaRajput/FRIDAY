@@ -23,6 +23,7 @@ from singing_coach.exercises.models import (
     Exercise, ExerciseType, Difficulty, NoteEvent,
 )
 from singing_coach.pitch import notes
+from singing_coach.domain import TrainingMode
 
 # Scale step patterns (semitone offsets from the root).
 MAJOR = [0, 2, 4, 5, 7, 9, 11, 12]
@@ -51,11 +52,11 @@ SONG_SNIPPETS = {
 
 # Difficulty → tuning knobs.
 _PROFILES = {
-    Difficulty.BEGINNER: dict(span=4,  notes=3, bpm=70,  tol=60, minor=False, accid=False),
+    Difficulty.BEGINNER: dict(span=4,  notes=3, bpm=70,  tol=50, minor=False, accid=False),
     Difficulty.EASY:     dict(span=7,  notes=5, bpm=80,  tol=50, minor=False, accid=False),
-    Difficulty.MEDIUM:   dict(span=12, notes=8, bpm=95,  tol=40, minor=True,  accid=False),
-    Difficulty.HARD:     dict(span=14, notes=8, bpm=110, tol=35, minor=True,  accid=True),
-    Difficulty.EXPERT:   dict(span=19, notes=10, bpm=130, tol=25, minor=True, accid=True),
+    Difficulty.MEDIUM:   dict(span=12, notes=8, bpm=95,  tol=25, minor=True,  accid=False),
+    Difficulty.HARD:     dict(span=14, notes=8, bpm=110, tol=10, minor=True,  accid=True),
+    Difficulty.EXPERT:   dict(span=19, notes=10, bpm=130, tol=5, minor=True, accid=True),
 }
 
 
@@ -89,6 +90,50 @@ class ExerciseGenerator:
             ExerciseType.MELODY: self._melody,
         }[type_]
         return builder(difficulty)
+
+    def generate_mode(self, difficulty: Difficulty,
+                      mode: TrainingMode) -> Exercise:
+        """Generate a v2 exercise while preserving the v1 Exercise interface."""
+        if mode in (TrainingMode.PITCH_MATCH, TrainingMode.SINGLE_NOTE):
+            exercise = self._single_note(difficulty)
+            exercise.title = exercise.title.replace("Sing ", "Match ")
+            exercise.instruction = (
+                f"Listen, then match {exercise.events[0].name} as quickly and "
+                "steadily as you can.")
+        elif mode == TrainingMode.SUSTAIN:
+            exercise = self._single_note(difficulty)
+            duration = (3.0, 5.0, 8.0, 10.0, 15.0)[difficulty.level]
+            exercise.events[0].duration = duration
+            exercise.title = f"Hold {exercise.events[0].name}"
+            exercise.instruction = (
+                f"Hold {exercise.events[0].name} for {duration:.0f} seconds "
+                "with steady pitch, airflow, and volume.")
+        elif mode in (TrainingMode.INTERVAL_REPEAT,
+                       TrainingMode.INTERVAL_IDENTIFY):
+            exercise = self._interval(difficulty)
+            if mode == TrainingMode.INTERVAL_IDENTIFY:
+                exercise.instruction = (
+                    "Listen to the interval, identify its distance, then sing it.")
+        elif mode == TrainingMode.SEQUENCE:
+            exercise = self._random_melody(difficulty)
+            exercise.title = (
+                "3-Note Call and Response" if difficulty.level <= 1
+                else "5-Note Call and Response")
+            count = 3 if difficulty.level <= 1 else 5
+            exercise.events = exercise.events[:count]
+            exercise.instruction = "Listen to the phrase, then repeat it from memory."
+        elif mode == TrainingMode.SCALE:
+            exercise = self._scale(difficulty)
+        elif mode == TrainingMode.RANGE_TEST:
+            exercise = self._scale(difficulty)
+            exercise.title = "Guided Range Check"
+            exercise.instruction = (
+                "Sing each comfortable note. Stop before strain; range is never "
+                "a test of how hard you can push.")
+        else:
+            exercise = self.generate(difficulty)
+        exercise.training_mode = mode.value
+        return exercise
 
     def drill_for_notes(self, midi_a: int, midi_b: int,
                         difficulty: Difficulty, repeats: int = 4) -> Exercise:
@@ -126,6 +171,7 @@ class ExerciseGenerator:
             events=[NoteEvent(midi, 0.0, dur)],
             difficulty=difficulty, tempo_bpm=p["bpm"], tolerance_cents=p["tol"],
             tags=["sustain", "tone-matching"],
+            training_mode=TrainingMode.PITCH_MATCH.value,
         )
 
     def _scale(self, difficulty: Difficulty) -> Exercise:
@@ -148,6 +194,7 @@ class ExerciseGenerator:
                         f"{direction}, one note per beat.",
             events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
             tolerance_cents=p["tol"], tags=["scale", kind],
+            training_mode=TrainingMode.SCALE.value,
         )
 
     def _interval(self, difficulty: Difficulty) -> Exercise:
@@ -173,6 +220,7 @@ class ExerciseGenerator:
                         f"to {notes.midi_to_note_name(root + semis)}, then return.",
             events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
             tolerance_cents=p["tol"], tags=["interval", name.lower()],
+            training_mode=TrainingMode.INTERVAL_REPEAT.value,
         )
 
     def _melody(self, difficulty: Difficulty) -> Exercise:
@@ -192,6 +240,7 @@ class ExerciseGenerator:
                 instruction=f"Sing the opening of “{title}”.",
                 events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
                 tolerance_cents=p["tol"], tags=["melody", "song"],
+                training_mode=TrainingMode.SEQUENCE.value,
             )
         return self._random_melody(difficulty)
 
@@ -218,6 +267,7 @@ class ExerciseGenerator:
             instruction="Sing this short phrase, matching each note.",
             events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
             tolerance_cents=p["tol"], tags=["melody", "generated"],
+            training_mode=TrainingMode.SEQUENCE.value,
         )
 
     # -- helpers ----------------------------------------------------------

@@ -1,4 +1,24 @@
-# ORION Singing Coach (V1)
+# ORION Singing Coach
+
+## V2 extensions
+
+The v2 implementation keeps the original layered pipeline and adds:
+
+* `domain.py` for versioned timelines, attempts, mastery, plans, coaching
+  decisions, and achievement contracts.
+* Mode-specific scoring in `scoring/v2.py`, with landing, stability, interval,
+  sequence, reaction-time, octave, and confidence-aware diagnostics.
+* Stable beginner guidance in `pitch/guidance.py` and confidence-aware range
+  assessment in `pitch/range.py`.
+* An explicit SQLite migration that preserves v1 profiles and sessions while
+  adding local multi-profile singers, attempts, note events, mastery, plans,
+  analytics, calibration, range, and achievement records.
+* Deterministic adaptation in `learning.py`; generated prose may explain these
+  decisions, but it does not choose scores or curriculum.
+* A five-page PyQt shell for Home, Train, Progress, Range, and Profile. DSP
+  remains off the UI thread, and spoken playback stops before recording.
+
+## V1 foundation
 
 An interactive singing coach built into ORION. **Not** a karaoke app — a
 coaching system that analyses your pitch in real time, scores your performance,

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 
@@ -81,6 +81,8 @@ class Exercise:
     tempo_bpm: float = 90.0
     tolerance_cents: float = 50.0       # acceptable pitch error for full credit
     tags: List[str] = field(default_factory=list)
+    training_mode: Optional[str] = None
+    identified_interval: str = ""
 
     # -- derived geometry --------------------------------------------------
 

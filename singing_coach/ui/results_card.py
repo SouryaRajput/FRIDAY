@@ -53,6 +53,13 @@ class ResultsCard(Card):
 
         b.addLayout(content)
 
+        self._components = QLabel("")
+        self._components.setWordWrap(True)
+        self._components.setStyleSheet(
+            f"color: {Color.TEXT_MUTED}; font-size: {Font.SMALL}px; "
+            "background: transparent;")
+        b.addWidget(self._components)
+
         # Empty / invalid message (hidden by default).
         self._message = QLabel("")
         self._message.setWordWrap(True)
@@ -62,6 +69,7 @@ class ResultsCard(Card):
             f"background: {Color.rgba(Color.WARN, 0.08)}; "
             f"border-radius: 12px; padding: 14px;")
         self._message.hide()
+        self._components.clear()
         b.addWidget(self._message)
 
         self.show_placeholder()
@@ -84,6 +92,7 @@ class ResultsCard(Card):
                 bar.set_value(0, Color.SURFACE_3)
             self._message.setText(report.message or "Couldn't score that attempt.")
             self._message.show()
+            self._components.clear()
             return
 
         self._message.hide()
@@ -93,3 +102,10 @@ class ResultsCard(Card):
         self._pitch.set_value(report.pitch, score_color(report.pitch))
         self._rhythm.set_value(report.rhythm, score_color(report.rhythm))
         self._consistency.set_value(report.consistency, score_color(report.consistency))
+
+    def show_attempt(self, report: ScoreReport, attempt) -> None:
+        self.show_report(report)
+        if attempt.valid and attempt.components:
+            self._components.setText("  ·  ".join(
+                f"{name.replace('_', ' ').title()} {value:.0f}"
+                for name, value in attempt.components.items()))

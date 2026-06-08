@@ -52,6 +52,10 @@ class PitchTrack:
     mean_rms: float = 0.0
     vibrato_rate: float = 0.0      # Hz, 0 if none detected
     vibrato_extent: float = 0.0    # cents, peak-to-peak
+    noise_floor: float = 0.0
+    peak_level: float = 0.0
+    clipping_rate: float = 0.0
+    note_onsets: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
     @property
     def midi(self) -> np.ndarray:
@@ -97,7 +101,11 @@ def analyse(estimates: List[PitchEstimate], conf_gate: float = CONF_GATE) -> Pit
     track.voiced_ratio = float(np.mean(voiced)) if n else 0.0
     track.mean_confidence = float(np.mean(conf[voiced])) if voiced.any() else 0.0
     track.mean_rms = float(np.mean(rms)) if n else 0.0
+    track.noise_floor = float(np.percentile(rms, 20)) if n else 0.0
+    track.peak_level = float(np.max(rms)) if n else 0.0
+    track.clipping_rate = float(np.mean(rms >= 0.95)) if n else 0.0
     track.segments = _find_segments(track)
+    track.note_onsets = np.array([segment.start_time for segment in track.segments])
     _estimate_vibrato(track)
     return track
 
