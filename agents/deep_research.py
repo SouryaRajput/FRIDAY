@@ -15,14 +15,18 @@ import re
 import markdown
 from xhtml2pdf import pisa
 
-def _generate_queries(goal: str, num_queries=3):
+def _generate_queries(goal: str, num_queries=3, force_queries=False):
     """Use a fast LLM to generate diverse search queries, or ask a clarifying question."""
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         return [goal]
         
     client = Groq(api_key=api_key)
-    prompt = f"""You are a research planning assistant. The user wants to accomplish this: "{goal}".
+    if force_queries:
+        prompt = f"""You are a research planning assistant. The user wants to accomplish this: "{goal}".
+Based on all the provided information, generate {num_queries} distinct web search queries to gather comprehensive data. Return them as a valid JSON list of strings. Example: ["query 1", "query 2"]. DO NOT ask any questions."""
+    else:
+        prompt = f"""You are a research planning assistant. The user wants to accomplish this: "{goal}".
 If this goal is missing critical context required to actually start researching (like missing a budget for a trip, missing dates, or being wildly too broad), output EXACTLY ONE conversational clarifying question starting with "QUESTION: ".
 Otherwise, if you have enough context to start, generate {num_queries} distinct web search queries to gather comprehensive data. Return them as a valid JSON list of strings. Example: ["query 1", "query 2"]"""
 
@@ -67,18 +71,23 @@ def execute_deep_research(goal: str, speak_fn=None) -> str:
     
     # 1. Generate Queries or Ask Question
     current_goal = goal
+    questions_asked = 0
+    max_questions = 1
+    
+    if speak_fn: speak_fn("Analyzing your request to see if I need more details...")
+    
     while True:
         print(f"[DEEP RESEARCH] Analyzing goal for queries or questions...")
-        if speak_fn: speak_fn("Analyzing your request to see if I need more details...")
         
-        queries_or_question = _generate_queries(current_goal)
+        force_queries = (questions_asked >= max_questions)
+        queries_or_question = _generate_queries(current_goal, force_queries=force_queries)
         
         if isinstance(queries_or_question, str) and queries_or_question.startswith("QUESTION:"):
             question_text = queries_or_question.replace("QUESTION:", "").strip()
             # Pause and ask the user
             answer = BackgroundManager.request_input(question_text)
             current_goal += f"\n[User added context]: {answer}"
-            if speak_fn: speak_fn("Got it. Let me incorporate that and start searching.")
+            questions_asked += 1
         else:
             queries = queries_or_question
             break

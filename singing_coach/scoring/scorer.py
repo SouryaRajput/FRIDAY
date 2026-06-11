@@ -57,8 +57,11 @@ class Issue(str, Enum):
 @dataclass
 class Diagnostics:
     """Quantified observations about the take."""
+    mean_frequency: float = 0.0          # average fundamental frequency
     mean_signed_cents: float = 0.0       # +sharp / -flat overall bias
     mean_abs_cents: float = 0.0          # average pitch error magnitude
+    worst_cent_error: float = 0.0        # maximum absolute error in cents
+    best_cent_error: float = 0.0         # minimum absolute error in cents
     high_note_bias: float = 0.0          # signed cents on the upper half of range
     pitch_slope: float = 0.0             # cents error vs. pitch height correlation
     in_tune_ratio: float = 0.0           # fraction of voiced time within tolerance
@@ -117,20 +120,23 @@ class Scorer:
         diag.voiced_ratio = track.voiced_ratio
         diag.vibrato_rate = track.vibrato_rate
         diag.vibrato_extent = track.vibrato_extent
+        
+        # Calculate mean frequency
+        valid_freqs = track.freqs[track.voiced & ~np.isnan(track.freqs)]
+        diag.mean_frequency = float(np.mean(valid_freqs)) if valid_freqs.size > 0 else 0.0
 
         # Coverage: did the user actually attempt the whole thing?
         both = track.voiced & ref_voiced
         diag.coverage = float(np.mean(both[ref_voiced])) if ref_voiced.any() else 0.0
 
-        # ---- Pitch scoring (octave-folded so an octave slip is a separate flag) ----
+        # ---- Pitch scoring (unfolded strictly, per user request) ----
         raw_cents = cents[both]
         if raw_cents.size == 0:
             return self._invalid("Couldn't match your notes to the exercise. "
                                  "Try singing along with the reference line.", diag)
 
         diag.octave_offset = notes.detect_octave_error(float(np.median(raw_cents))) or 0
-        folded = notes.fold_octaves(cents)
-        pitch_score = self._pitch_score(folded[both], exercise.tolerance_cents, diag)
+        pitch_score = self._pitch_score(raw_cents, diag)
 
         # ---- Rhythm scoring ----
         rhythm_score = self._rhythm_score(track, exercise, diag)
@@ -142,10 +148,9 @@ class Scorer:
                    + WEIGHTS["rhythm"] * rhythm_score
                    + WEIGHTS["consistency"] * consistency_score)
 
-        # Heavily penalise singing an octave off — it's a real error even if the
-        # pitch *class* is perfect.
+        # We no longer apply a 0.6 penalty since the strict cent mapping 
+        # naturally punishes octave errors down to 0.
         if diag.octave_offset:
-            overall *= 0.6
             diag.issues.append(Issue.OCTAVE_ERROR)
 
         self._derive_issues(track, exercise, diag)
@@ -182,18 +187,26 @@ class Scorer:
 
     # ── Component scores ─────────────────────────────────────────────
 
-    def _pitch_score(self, folded_cents: np.ndarray, tolerance: float,
-                     diag: Diagnostics) -> float:
-        """Smooth, perceptually-motivated mapping from cents error to 0–100.
-        Error within `tolerance` earns near-full marks; beyond it, a Gaussian
-        roll-off that crosses ~50 around one semitone past tolerance."""
-        abs_err = np.abs(folded_cents)
+    def _pitch_score(self, raw_cents: np.ndarray, diag: Diagnostics) -> float:
+        """Strict mapping from cents error to 0-100.
+        0c=100, 25c=90, 50c=60, 100c=10, 1200c=0"""
+        abs_err = np.abs(raw_cents)
         diag.mean_abs_cents = float(np.mean(abs_err))
-        diag.mean_signed_cents = float(np.mean(folded_cents))
-        diag.in_tune_ratio = float(np.mean(abs_err <= tolerance))
-
-        excess = np.maximum(0.0, abs_err - tolerance * 0.5)
-        per_frame = 100.0 * np.exp(-(excess / 55.0) ** 2)
+        diag.mean_signed_cents = float(np.mean(raw_cents))
+        diag.worst_cent_error = float(np.max(abs_err)) if abs_err.size else 0.0
+        diag.best_cent_error = float(np.min(abs_err)) if abs_err.size else 0.0
+        
+        # We can map 100 * exp(-(abs_err / 46.5)^2).
+        # At 0 = 100
+        # At 25: exp(-(25/46.5)^2) = exp(-0.289) = 0.74 * 100 = 74 (Wait, user wants 25c=90. Let's use a piecewise mapping or different scale factor to match the user's specific curve: 0c=100, 25c=90, 50c=60, 100c=10)
+        # Using a gaussian like 100 * exp(-(abs_err / 46.5)^2) gives 0c=100, 25c=75, 50c=31, 100c=0.9
+        # To better fit the user's points (0->100, 25->90, 50->60, 100->10, >100->0):
+        # We can just interpolate!
+        xp = [0, 25, 50, 100, 1200]
+        fp = [100, 90, 60, 10, 0]
+        per_frame = np.interp(abs_err, xp, fp)
+        
+        diag.in_tune_ratio = float(np.mean(abs_err <= 50))
         return float(np.clip(np.mean(per_frame), 0, 100))
 
     def _rhythm_score(self, track: PitchTrack, exercise: Exercise,

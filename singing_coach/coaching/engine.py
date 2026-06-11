@@ -39,7 +39,7 @@ class CoachingTip:
     title: str
     what: str          # observation
     why: str           # explanation / mechanism
-    how: str           # corrective action
+    how: List[str]     # step-by-step corrective action
     severity: str = "info"     # info | good | warn | bad
     drills: List[Drill] = field(default_factory=list)
 
@@ -75,7 +75,7 @@ class CoachingEngine:
             return self._coach_invalid(report)
 
         diag = report.diagnostics
-        tips = self._build_tips(diag, exercise)
+        tips = self._build_tips(diag, exercise, attempt)
         if attempt is not None:
             tips.extend(self._landing_tips(attempt))
         praise = self._build_praise(report, diag)
@@ -101,8 +101,11 @@ class CoachingEngine:
                 "Aim higher before you begin",
                 what=f"You approached the target from about {initial:.0f} cents below.",
                 why="Your ear found the note after the voice had already launched.",
-                how="Hear the target internally, take a silent breath, then begin "
-                    "directly on the pitch instead of sliding up to it.",
+                how=[
+                    "Hear the target internally before making a sound.",
+                    "Take a silent breath.",
+                    "Begin directly on the pitch instead of sliding up to it."
+                ],
                 severity="warn",
             )]
         if direction == "above" and initial >= 45:
@@ -110,8 +113,11 @@ class CoachingEngine:
                 "Use a lighter launch",
                 what=f"You began about {initial:.0f} cents above the target.",
                 why="Extra pressure at onset can push the first instant sharp.",
-                how="Relax the jaw, use less force, and imagine placing the note "
-                    "rather than reaching for it.",
+                how=[
+                    "Relax your jaw.",
+                    "Use less breath force.",
+                    "Imagine placing the note from above rather than reaching up for it."
+                ],
                 severity="warn",
             )]
         if float(landing.get("overshoot_cents", 0.0)) >= 150:
@@ -119,8 +125,11 @@ class CoachingEngine:
                 "Reduce the overshoot",
                 what="You crossed beyond the target before correcting.",
                 why="The pitch movement carried more momentum than the interval needed.",
-                how="Practise the move slowly, stop exactly on the target, then "
-                    "increase speed while keeping the landing clean.",
+                how=[
+                    "Practise the interval jump very slowly.",
+                    "Stop exactly on the target pitch and hold it.",
+                    "Gradually increase speed while keeping the landing clean."
+                ],
                 severity="warn",
             )]
         return []
@@ -133,22 +142,33 @@ class CoachingEngine:
                 "Sing a little louder",
                 what="Your voice came through very quietly.",
                 why="The mic couldn't capture enough signal to measure your pitch.",
-                how="Move ~20 cm from the mic, take a fuller breath, and aim your "
-                    "voice straight at it.",
+                how=[
+                    "Move closer to the mic (about 20 cm away).",
+                    "Take a fuller breath.",
+                    "Aim your voice straight at the microphone."
+                ],
                 severity="warn",
             ),
             Issue.NOISY: CoachingTip(
                 "Find a quieter spot",
                 what="There was too much background noise to isolate your pitch.",
                 why="Fans, traffic or music confuse the pitch tracker.",
-                how="Move somewhere quiet, or use a headset mic closer to your mouth.",
+                how=[
+                    "Move to a quiet room.",
+                    "Turn off fans or background music.",
+                    "Or use a headset microphone closer to your mouth."
+                ],
                 severity="warn",
             ),
             Issue.NO_SIGNAL: CoachingTip(
                 "No audio detected",
                 what="I didn't receive any sound.",
                 why="The microphone may be muted, unplugged, or lacking permission.",
-                how="Check your input device and OS microphone permissions, then retry.",
+                how=[
+                    "Check your input device settings.",
+                    "Verify OS microphone permissions.",
+                    "Try unplugging and replugging your mic before retrying."
+                ],
                 severity="bad",
             ),
         }
@@ -178,9 +198,41 @@ class CoachingEngine:
 
     # ── the rule set: build what/why/how tips ────────────────────────
 
-    def _build_tips(self, diag: Diagnostics, exercise: Exercise) -> List[CoachingTip]:
+    def _build_tips(self, diag: Diagnostics, exercise: Exercise, attempt=None) -> List[CoachingTip]:
         tips: List[CoachingTip] = []
         difficulty = exercise.difficulty
+
+        # 0. Song Phrase / Lyric Specific Feedback
+        if attempt and exercise.type == "song_phrase" and attempt.events:
+            # Find the worst sung word
+            worst_event = max(attempt.events, key=lambda e: abs(e.cents_error or 0.0), default=None)
+            if worst_event and abs(worst_event.cents_error or 0.0) > 40:
+                idx = worst_event.event_index
+                if idx < len(exercise.events):
+                    ev = exercise.events[idx]
+                    lyric = ev.lyric or f"note {idx+1}"
+                    err = worst_event.cents_error
+                    direction = "sharp" if err > 0 else "flat"
+                    
+                    tips.append(CoachingTip(
+                        title=f"The word '{lyric}' was sung {direction}",
+                        what=f"You sang the word '{lyric}' about {abs(err):.0f} cents {direction}.",
+                        why=f"When transitioning between words, it's easy to lose pitch stability. You targeted {notes.midi_to_note_name(ev.midi)} but landed {direction}.",
+                        how=[
+                            f"Focus specifically on hitting '{lyric}' right in the center.",
+                            "Practise the interval transition to that word slowly.",
+                            "Sing the melody on a pure 'ah' first to master the pitch, then add the lyrics back."
+                        ],
+                        severity="warn",
+                        drills=[Drill(
+                            f"Practise the transition into '{lyric}'.",
+                            self._gen.drill_for_notes(
+                                exercise.events[max(0, idx-1)].midi, 
+                                ev.midi, 
+                                difficulty
+                            )
+                        )]
+                    ))
 
         # 1. Octave error — most important to fix first.
         if Issue.OCTAVE_ERROR in diag.issues:
@@ -191,8 +243,11 @@ class CoachingEngine:
                      f"away from the target.",
                 why="The note name was right, but you matched it in a different "
                     "octave — common when a note sits near the edge of your range.",
-                how=f"Listen to the reference for {target.name} first, then hum it "
-                    f"before singing. Aim for the same height, not just the same note.",
+                how=[
+                    f"Listen to the reference for {target.name} closely.",
+                    "Hum the note before singing.",
+                    "Aim for the exact height of the reference, not just the note name."
+                ],
                 severity="bad",
                 drills=[Drill(f"Match {target.name} exactly: play the reference, "
                               f"hum it, then sing it 5 times.",
@@ -210,9 +265,11 @@ class CoachingEngine:
                 why="As pitch rises, singers often run low on breath support and "
                     "'reach up' from the throat instead of from the air — the note "
                     "lands under the target.",
-                how="Before the high note, engage your breath (think 'lift from "
-                    "below'), and imagine the note slightly *higher* than feels "
-                    "natural to counteract the drift.",
+                how=[
+                    "Engage your breath support ('lift from below') before the high note.",
+                    "Imagine the note sitting slightly higher than it feels.",
+                    "Don't 'reach up' from the throat."
+                ],
                 severity="bad",
                 drills=[Drill(
                     f"Siren slides from {notes.midi_to_note_name(lo)} up to "
@@ -228,8 +285,11 @@ class CoachingEngine:
                     what=f"You averaged ~{abs(diag.mean_signed_cents):.0f} cents flat.",
                     why="Singing flat usually means not quite enough breath energy or "
                         "anticipating the note from below.",
-                    how="Take a deeper, lower breath and aim to 'sit on top' of each "
-                        "pitch. Sing into the reference line until you're centred.",
+                    how=[
+                    "Take a deeper, lower breath.",
+                    "Aim to 'sit on top' of each pitch.",
+                    "Sing along with the reference line until you are perfectly centred."
+                ],
                     severity="warn",
                 ))
             elif Issue.SHARP_BIAS in diag.issues:
@@ -238,8 +298,11 @@ class CoachingEngine:
                     what=f"You averaged ~{diag.mean_signed_cents:.0f} cents sharp.",
                     why="Pushing too hard or over-tightening can pull pitches above "
                         "the target.",
-                    how="Relax the jaw and throat, use a little less force, and let "
-                        "the breath — not effort — carry the note.",
+                    how=[
+                    "Relax your jaw and throat.",
+                    "Use a little less vocal force.",
+                    "Let the breath — not muscular effort — carry the note."
+                ],
                     severity="warn",
                 ))
 
@@ -254,8 +317,11 @@ class CoachingEngine:
                      f"(~{diag.transition_error:.0f} cents off around the joins).",
                 why="Sliding or scooping between notes happens when the next pitch "
                     "isn't 'pre-heard' — the voice searches for it audibly.",
-                how="Practise the change slowly and deliberately: hear the next note "
-                    "in your head *before* you move, then snap cleanly to it.",
+                how=[
+                    "Hear the next note in your head *before* you move.",
+                    "Practise the interval change slowly and deliberately.",
+                    "Snap cleanly to the new pitch without sliding."
+                ],
                 severity="warn",
                 drills=[Drill(
                     f"Practise {notes.midi_to_note_name(a)} → "
@@ -274,8 +340,11 @@ class CoachingEngine:
                      f"wobble).",
                 why="Unsteady pitch usually traces back to inconsistent breath flow "
                     "or tension creeping in as the note is held.",
-                how="Practise long tones on a steady 'ah'. Keep the airflow even and "
-                    "the volume constant from start to finish.",
+                how=[
+                    "Practise long tones on a steady 'ah'.",
+                    "Keep the airflow completely even.",
+                    "Maintain constant volume from start to finish."
+                ],
                 severity="warn",
                 drills=[Drill(f"Hold {note} for 5 seconds, perfectly steady. "
                               f"Repeat 6 times.",
@@ -289,8 +358,11 @@ class CoachingEngine:
                 what=f"Your vibrato was very wide (~{diag.vibrato_extent:.0f} cents).",
                 why="A wide, slow wobble reads as unsteadiness rather than expressive "
                     "vibrato, and obscures the true pitch.",
-                how="Practise straight tones first to find the pitch centre, then add "
-                    "a small, even vibrato only once the centre is solid.",
+                how=[
+                    "Practise straight tones to find the pitch centre.",
+                    "Ensure your breath flow is consistent.",
+                    "Add a small, even vibrato only once the core pitch is solid."
+                ],
                 severity="warn",
             ))
 
@@ -302,8 +374,11 @@ class CoachingEngine:
                      f"early on note changes.",
                 why="Anticipating the next note is natural when you're focused on "
                     "pitch, but it pushes the rhythm forward.",
-                how="Count the beat out loud or tap your foot, and consciously wait "
-                    "for each beat before moving to the next note.",
+                how=[
+                    "Count the beat out loud or tap your foot.",
+                    "Consciously wait for each beat.",
+                    "Do not jump to the next note before the beat lands."
+                ],
                 severity="info",
             ))
         elif Issue.DRAGGING in diag.issues:
@@ -313,8 +388,11 @@ class CoachingEngine:
                      f"note changes.",
                 why="Lagging often means the next pitch isn't quite ready — the voice "
                     "hesitates before committing.",
-                how="Pre-hear the next note and move *on* the beat. Practising at a "
-                    "slightly faster tempo can sharpen your timing.",
+                how=[
+                    "Pre-hear the next note in your head.",
+                    "Move exactly *on* the beat.",
+                    "Practise at a slightly faster tempo to sharpen your timing."
+                ],
                 severity="info",
             ))
 
@@ -326,8 +404,11 @@ class CoachingEngine:
                 what=f"You sang about {int(diag.coverage * 100)}% of the exercise.",
                 why="Stopping early means the later (often harder) notes never get "
                     "practised.",
-                how="Take a full breath before you start and commit to singing all "
-                    "the way to the final note.",
+                how=[
+                    "Take a full, deep breath before you start.",
+                    "Pace your air.",
+                    "Commit to singing all the way through to the final note."
+                ],
                 severity="info",
             ))
 

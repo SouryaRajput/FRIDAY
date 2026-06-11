@@ -25,10 +25,24 @@ Architecture (clean, layered — each layer depends only on those beneath it):
     crm                 SQLite persistence (memory/client_hunter.db)
     llm                 thin Groq wrapper with deterministic offline fallback
 
-Entry point:
+Entry points:
 
-    python -m client_hunter.launch --help
+    python -m client_hunter.launch --help        # CLI (interactive approval REPL)
+    python -m client_hunter.ui.launch            # premium desktop UI (PyQt6)
 """
 
-__version__ = "1.0.0"
-__all__ = ["__version__"]
+__version__ = "1.1.0"
+
+from client_hunter.orchestrator import ClientHunter, Campaign
+
+__all__ = ["__version__", "ClientHunter", "Campaign"]
+
+
+def open_ui(workspace_path: str = None, hunter: "ClientHunter" = None):
+    """Convenience: construct (but don't exec) the desktop window. Returns a
+    ``ClientHunterWindow``. PyQt6 is imported lazily so the rest of the package
+    works headless. The caller is responsible for the QApplication + event loop;
+    see ``client_hunter.ui.launch`` for a complete entry point."""
+    from client_hunter.ui import ClientHunterWindow
+    return ClientHunterWindow(hunter=hunter, workspace_path=workspace_path)
+

@@ -1,0 +1,12 @@
+[
+  {
+    "role": "user",
+    "content": "message them",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Hey, I've got a message for you from a friend who's really into theoretical physics. They're asking about wormholes and black holes...",
+    "topic": "general"
+  }
+]

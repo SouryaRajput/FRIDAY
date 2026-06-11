@@ -1,340 +1,302 @@
 """
-Live pitch monitor.
-===================
-A real-time scrolling view of the singer's pitch against the exercise's
-reference contour. Built on PyQtGraph for smooth 60 fps updates, with a
-semitone grid labelled by note name (C4, D4, …) and a live read-out of the
-current note, frequency and detection confidence.
-
-If PyQtGraph is unavailable the widget degrades to a lightweight QPainter
-implementation so the coach still runs — but pyqtgraph is the intended path and
-is listed in requirements.
+Pitch Visualizations for ORION v3.
+Replaces the technical graph with intuitive, beginner-friendly visuals.
 """
 
 from __future__ import annotations
 
 import collections
-from typing import Deque, Optional, Tuple
-
+from typing import Deque, Optional, Tuple, List
 import numpy as np
 
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
-from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QStackedWidget
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFontMetrics
 
 from singing_coach.theme import Color, Font
 from singing_coach.pitch import notes
-from singing_coach.exercises.models import Exercise
-from PyQt6.QtGui import QPainter, QColor, QPen, QBrush
-
-try:
-    import pyqtgraph as pg
-    _PG = True
-except Exception:           # pragma: no cover
-    _PG = False
-
-_PG = False  # Force QPainter fallback as pyqtgraph segfaults on PyQt6 macOS.
-
+from singing_coach.exercises.models import Exercise, ExerciseType
+from singing_coach.domain import TrainingMode
 
 def _rgba(hex_color: str, alpha: float):
-    """pyqtgraph-friendly (r, g, b, a) tuple — pyqtgraph does NOT parse CSS
-    ``rgba(...)`` strings, so we must hand it a tuple/hex."""
     r, g, b = Color.to_rgb(hex_color)
-    return (r, g, b, int(alpha * 255))
+    return QColor(r, g, b, int(alpha * 255))
 
 
-# How many seconds of history to show in the scrolling window.
-WINDOW_SECONDS = 6.0
-
-
-class FallbackPlot(QWidget):
+class LargeTuner(QWidget):
+    """
+    Replaces the graph for SINGLE_NOTE.
+    Displays Target vs Current, Cent Difference, and actionable guidance.
+    """
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._user_data = []
-        self._ref_data = []
+        self._target_midi = 60
+        self._current_midi = 60.0
+        self._current_freq = 0.0
+        self._confidence = 0.0
+        
+        self._build_ui()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        
+        # Action Guidance (Top)
+        self.action_lbl = QLabel("Sing a Note")
+        self.action_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.action_lbl.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.H1}px; font-weight: 800;")
+        layout.addWidget(self.action_lbl)
+
+        # Tuning Stats
+        stats_layout = QHBoxLayout()
+        stats_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        stats_layout.setSpacing(60)
+
+        # Current
+        cur_layout = QVBoxLayout()
+        cur_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl = QLabel("You")
+        lbl.setStyleSheet(f"color: {Color.TEXT_MUTED}; font-size: {Font.H3}px;")
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cur_note_lbl = QLabel("—")
+        self.cur_note_lbl.setStyleSheet(f"color: {Color.USER_GOOD}; font-size: 60px; font-weight: 800;")
+        self.cur_note_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cur_freq_lbl = QLabel("0 Hz")
+        self.cur_freq_lbl.setStyleSheet(f"color: {Color.TEXT_FAINT}; font-size: {Font.BODY}px;")
+        self.cur_freq_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        cur_layout.addWidget(lbl)
+        cur_layout.addWidget(self.cur_note_lbl)
+        cur_layout.addWidget(self.cur_freq_lbl)
+
+        # Target
+        tgt_layout = QVBoxLayout()
+        tgt_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl = QLabel("Target")
+        lbl.setStyleSheet(f"color: {Color.TEXT_MUTED}; font-size: {Font.H3}px;")
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.tgt_note_lbl = QLabel("—")
+        self.tgt_note_lbl.setStyleSheet(f"color: {Color.REFERENCE}; font-size: 60px; font-weight: 800;")
+        self.tgt_note_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.tgt_freq_lbl = QLabel("0 Hz")
+        self.tgt_freq_lbl.setStyleSheet(f"color: {Color.TEXT_FAINT}; font-size: {Font.BODY}px;")
+        self.tgt_freq_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        tgt_layout.addWidget(lbl)
+        tgt_layout.addWidget(self.tgt_note_lbl)
+        tgt_layout.addWidget(self.tgt_freq_lbl)
+
+        stats_layout.addLayout(cur_layout)
+        stats_layout.addLayout(tgt_layout)
+        
+        layout.addSpacing(30)
+        layout.addLayout(stats_layout)
+        layout.addSpacing(30)
+
+        # Cent Difference
+        self.diff_lbl = QLabel("0 cents")
+        self.diff_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.diff_lbl.setStyleSheet(f"color: {Color.TEXT_MUTED}; font-size: {Font.H2}px; font-weight: 600;")
+        layout.addWidget(self.diff_lbl)
+
+    def set_exercise(self, exercise: Exercise):
+        if exercise.events:
+            self._target_midi = exercise.events[0].midi
+            self.tgt_note_lbl.setText(notes.midi_to_note_name(self._target_midi))
+            self.tgt_freq_lbl.setText(f"{notes.midi_to_freq(self._target_midi):.1f} Hz")
+        self.reset()
+
+    def reset(self):
+        self.cur_note_lbl.setText("—")
+        self.cur_freq_lbl.setText("0 Hz")
+        self.diff_lbl.setText("0 cents")
+        self.action_lbl.setText("Sing a Note")
+        self.action_lbl.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.H1}px; font-weight: 800;")
+
+    def push(self, t: float, freq: float, confidence: float, target_midi: Optional[float] = None):
+        import math
+        if confidence < 0.6 or freq <= 0 or math.isnan(freq):
+            return
+
+        midi = notes.freq_to_midi(freq)
+        self.cur_note_lbl.setText(notes.midi_to_note_name(int(round(midi))))
+        self.cur_freq_lbl.setText(f"{freq:.1f} Hz")
+
+        target = target_midi if target_midi is not None else self._target_midi
+        diff_cents = 1200.0 * np.log2(freq / notes.midi_to_freq(target))
+        
+        if abs(diff_cents) <= 25:
+            self.action_lbl.setText("✓ Perfect! Hold it.")
+            self.action_lbl.setStyleSheet(f"color: {Color.USER_GOOD}; font-size: {Font.H1}px; font-weight: 800;")
+        elif diff_cents < 0:
+            self.action_lbl.setText("↑ Sing Higher")
+            self.action_lbl.setStyleSheet(f"color: {Color.WARNING}; font-size: {Font.H1}px; font-weight: 800;")
+        else:
+            self.action_lbl.setText("↓ Sing Lower")
+            self.action_lbl.setStyleSheet(f"color: {Color.ERROR}; font-size: {Font.H1}px; font-weight: 800;")
+            
+        self.diff_lbl.setText(f"{diff_cents:+.0f} cents")
+
+
+class MelodyMimicGraph(QWidget):
+    """
+    Melody Shape Visualization.
+    Shows the target melody in the top half and the user's sung melody below it.
+    """
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._exercise: Optional[Exercise] = None
+        self._user_data: List[Tuple[float, float, float]] = []
         self._now = 0.0
-        self._lo_midi = notes.note_name_to_midi("G3")
-        self._hi_midi = notes.note_name_to_midi("G4")
+        self.setMinimumHeight(300)
 
-    def setYRange(self, lo, hi, padding=0):
-        self._lo_midi = lo
-        self._hi_midi = hi
+    def set_exercise(self, exercise: Exercise):
+        self._exercise = exercise
+        self.reset()
+
+    def reset(self):
+        self._user_data.clear()
+        self._now = 0.0
         self.update()
 
-    def setReference(self, xs, ys):
-        self._ref_data = list(zip(xs, ys))
-        self.update()
-
-    def setUserData(self, xs, ys, colors):
-        self._user_data = list(zip(xs, ys, colors))
-        self.update()
-
-    def setNow(self, now):
-        self._now = now
+    def push(self, t: float, freq: float, confidence: float, target_midi: Optional[float] = None):
+        self._now = t
+        import math
+        if confidence >= 0.6 and freq > 0 and not math.isnan(freq):
+            midi_val = notes.freq_to_midi(freq)
+            if not math.isnan(midi_val):
+                self._user_data.append((t, midi_val, confidence))
         self.update()
 
     def paintEvent(self, event):
+        if not self._exercise:
+            return
+
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), QColor(Color.SURFACE_2))
-        
-        x_end = max(WINDOW_SECONDS, self._now + 0.4)
-        x_start = x_end - WINDOW_SECONDS
-        
+
         w = self.width()
         h = self.height()
         
-        def map_x(x): return (x - x_start) / WINDOW_SECONDS * w
-        def map_y(y): 
-            span = self._hi_midi - self._lo_midi
-            if span == 0: span = 1
-            return h - ((y - self._lo_midi) / span * h)
-            
-        # Draw grid
-        painter.setPen(QPen(QColor(Color.BORDER), 1))
-        for m in range(int(self._lo_midi), int(self._hi_midi) + 1):
-            y = map_y(m)
-            painter.drawLine(0, int(y), w, int(y))
-            painter.setPen(QColor(Color.TEXT_MUTED))
-            painter.drawText(5, int(y)-5, notes.midi_to_note_name(m))
-            painter.setPen(QColor(Color.BORDER))
-
-        # Draw ref
-        if self._ref_data:
-            pen = QPen(QColor(Color.REFERENCE), 3, Qt.PenStyle.DashLine)
-            painter.setPen(pen)
-            for i in range(len(self._ref_data)-1):
-                x1, y1 = self._ref_data[i]
-                x2, y2 = self._ref_data[i+1]
-                if not np.isnan(y1) and not np.isnan(y2):
-                    painter.drawLine(int(map_x(x1)), int(map_y(y1)), int(map_x(x2)), int(map_y(y2)))
-
-        # Draw user line
-        if len(self._user_data) > 1:
-            pen = QPen(QColor(Color.USER_GOOD), 2)
-            pen.setColor(QColor(*_rgba(Color.USER_GOOD, 0.5)))
-            painter.setPen(pen)
-            for i in range(len(self._user_data)-1):
-                x1, y1, _ = self._user_data[i]
-                x2, y2, _ = self._user_data[i+1]
-                painter.drawLine(int(map_x(x1)), int(map_y(y1)), int(map_x(x2)), int(map_y(y2)))
+        duration = max(3.0, self._exercise.duration + 1.0)
         
-        # Draw user scatter
-        painter.setPen(Qt.PenStyle.NoPen)
-        for x, y, col in self._user_data:
-            painter.setBrush(QBrush(QColor(col)))
-            painter.drawEllipse(int(map_x(x))-3, int(map_y(y))-3, 6, 6)
+        # We split the view into two horizontal lanes: Top = Target, Bottom = User
+        lane_h = h / 2
 
-        # Draw now line
-        pen = QPen(QColor(Color.TEXT), 1)
-        pen.setColor(QColor(*_rgba(Color.TEXT, 0.25)))
-        painter.setPen(pen)
-        nx = int(map_x(self._now))
-        painter.drawLine(nx, 0, nx, h)
+        # Draw division line
+        painter.setPen(QPen(_rgba(Color.BORDER, 0.5), 2, Qt.PenStyle.DashLine))
+        painter.drawLine(0, int(lane_h), w, int(lane_h))
+        
+        # Labels
+        painter.setPen(_rgba(Color.TEXT_MUTED, 1.0))
+        painter.drawText(10, 20, "Target Melody")
+        painter.drawText(10, int(lane_h) + 20, "Your Melody")
+
+        # Determine Y scale based on exercise pitch range
+        lo_m, hi_m = self._exercise.pitch_range
+        # Give some padding to the range (at least an octave total)
+        lo_m -= 3
+        hi_m += 3
+        if hi_m - lo_m < 12:
+            hi_m = lo_m + 12
+
+        def map_x(t: float) -> int:
+            return int((t / duration) * w)
+
+        def map_y_lane(midi: float, is_top: bool) -> int:
+            span = max(1, hi_m - lo_m)
+            norm = (midi - lo_m) / span
+            # Invert Y so higher pitch is higher up on screen
+            lane_offset = 0 if is_top else lane_h
+            return int(lane_offset + lane_h - (norm * lane_h * 0.8) - (lane_h * 0.1))
+
+        # 1. Draw Target Melody blocks
+        painter.setPen(Qt.PenStyle.NoPen)
+        for ev in self._exercise.events:
+            x1 = map_x(ev.start)
+            x2 = map_x(ev.end)
+            y = map_y_lane(ev.midi, is_top=True)
+            
+            # Glow/Block
+            painter.setBrush(QBrush(_rgba(Color.REFERENCE, 0.6)))
+            painter.drawRoundedRect(x1, y - 8, max(4, x2 - x1), 16, 4, 4)
+            
+            # Lyric
+            if getattr(ev, "lyric", ""):
+                painter.setPen(_rgba(Color.TEXT, 1.0))
+                fm = painter.fontMetrics()
+                tw = fm.horizontalAdvance(ev.lyric)
+                painter.drawText(x1 + (x2-x1)//2 - tw//2, y - 15, ev.lyric)
+                painter.setPen(Qt.PenStyle.NoPen)
+                
+            # Connecting line between target notes
+            painter.setPen(QPen(_rgba(Color.REFERENCE, 0.3), 2))
+
+        # 2. Draw User Melody dots
+        if self._user_data:
+            painter.setPen(QPen(_rgba(Color.USER_GOOD, 0.8), 3))
+            painter.setBrush(QBrush(_rgba(Color.USER_GOOD, 1.0)))
+            for i in range(len(self._user_data) - 1):
+                t1, m1, _ = self._user_data[i]
+                t2, m2, _ = self._user_data[i+1]
+                
+                # Only draw lines between points that are close in time
+                if t2 - t1 < 0.1:
+                    x1 = map_x(t1)
+                    y1 = map_y_lane(m1, is_top=False)
+                    x2 = map_x(t2)
+                    y2 = map_y_lane(m2, is_top=False)
+                    painter.drawLine(x1, y1, x2, y2)
+
+        # 3. Draw Playhead (Now)
+        now_x = map_x(self._now)
+        painter.setPen(QPen(_rgba(Color.TEXT_MUTED, 0.5), 2))
+        painter.drawLine(now_x, 0, now_x, h)
 
 
 class PitchMonitor(QWidget):
-    """Scrolling realtime pitch plot + live note read-out."""
-
+    """
+    The orchestrating wrapper that swaps between visualizers.
+    It exposes the same API as the old PitchMonitor.
+    """
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._exercise: Optional[Exercise] = None
-        self._lo_midi = notes.note_name_to_midi("G3")
-        self._hi_midi = notes.note_name_to_midi("G4")
-        self._user: Deque[Tuple[float, float, float]] = collections.deque(maxlen=2048)
-        self._t0 = 0.0
-
-        self._build_ui()
-
-    # -- UI ---------------------------------------------------------------
-
-    def _build_ui(self):
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
-
-        # Live read-out row.
-        row = QHBoxLayout()
-        row.setSpacing(20)
-        self._note_lbl = QLabel("—")
-        self._note_lbl.setStyleSheet(
-            f"color: {Color.TEXT}; font-size: 30px; font-weight: 800; "
-            f"background: transparent;")
-        self._freq_lbl = QLabel("0 Hz")
-        self._freq_lbl.setStyleSheet(
-            f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; background: transparent;")
-        self._conf_lbl = QLabel("confidence —")
-        self._conf_lbl.setStyleSheet(
-            f"color: {Color.TEXT_FAINT}; font-size: {Font.SMALL}px; background: transparent;")
-        col = QVBoxLayout()
-        col.setSpacing(0)
-        col.addWidget(self._freq_lbl)
-        col.addWidget(self._conf_lbl)
-        row.addWidget(self._note_lbl)
-        row.addLayout(col)
-        row.addStretch()
-
-        # Legend.
-        legend = QLabel("● target   ● you")
-        legend.setStyleSheet(
-            f"color: {Color.TEXT_FAINT}; font-size: {Font.SMALL}px; background: transparent;")
-        legend.setTextFormat(Qt.TextFormat.RichText)
-        legend.setText(
-            f'<span style="color:{Color.REFERENCE};">●</span> '
-            f'<span style="color:{Color.TEXT_MUTED};">target</span> &nbsp;&nbsp; '
-            f'<span style="color:{Color.USER_GOOD};">●</span> '
-            f'<span style="color:{Color.TEXT_MUTED};">you</span>')
-        row.addWidget(legend)
-        root.addLayout(row)
-
-        if _PG:
-            self._build_plot(root)
-        else:
-            self._plot = FallbackPlot()
-            root.addWidget(self._plot, stretch=1)
-
-    def _build_plot(self, root):
-        pg.setConfigOptions(antialias=True)
-        self._plot = pg.PlotWidget()
-        self._plot.setBackground(Color.SURFACE_2)
-        self._plot.setMouseEnabled(x=False, y=False)
-        self._plot.setMenuEnabled(False)
-        self._plot.hideButtons()
-        self._plot.getAxis("bottom").setStyle(showValues=False)
-        self._plot.getAxis("bottom").setPen(Color.BORDER)
-        self._plot.getAxis("left").setPen(Color.BORDER)
-        self._plot.getAxis("left").setTextPen(Color.TEXT_MUTED)
-        self._plot.setLabel("bottom", "")
-        self._plot.setXRange(0, WINDOW_SECONDS, padding=0)
-
-        # Reference (target) line — drawn as steps.
-        self._ref_curve = self._plot.plot(
-            [], [], pen=pg.mkPen(Color.REFERENCE, width=3,
-                                 style=Qt.PenStyle.DashLine))
-        # User pitch — coloured by accuracy, so we use a scatter for flexibility
-        # plus a connecting line.
-        self._user_line = self._plot.plot(
-            [], [], pen=pg.mkPen(_rgba(Color.USER_GOOD, 0.5), width=2))
-        self._user_scatter = pg.ScatterPlotItem(size=7, brush=Color.USER_GOOD,
-                                                pen=None)
-        self._plot.addItem(self._user_scatter)
-
-        # Moving "now" marker.
-        self._now_line = pg.InfiniteLine(
-            angle=90, pen=pg.mkPen(_rgba(Color.TEXT, 0.25), width=1))
-        self._plot.addItem(self._now_line)
-
-        root.addWidget(self._plot, stretch=1)
-        self._apply_note_grid()
-
-    # -- configuration ----------------------------------------------------
+        
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        
+        self.stack = QStackedWidget()
+        
+        self.tuner = LargeTuner()
+        self.melody_graph = MelodyMimicGraph()
+        
+        self.stack.addWidget(self.tuner)
+        self.stack.addWidget(self.melody_graph)
+        
+        layout.addWidget(self.stack)
 
     def set_exercise(self, exercise: Exercise):
-        """Configure the y-range and reference contour for an exercise."""
         self._exercise = exercise
-        lo, hi = exercise.pitch_range
-        self._lo_midi = lo - 3
-        self._hi_midi = hi + 3
-        self.reset()
-        if _PG:
-            self._plot.setYRange(self._lo_midi, self._hi_midi, padding=0)
-            self._apply_note_grid()
-            self._draw_reference()
+        
+        # Decide which visualizer to use
+        mode = getattr(exercise, "training_mode", "")
+        if mode in (TrainingMode.PITCH_MATCH.value, TrainingMode.SINGLE_NOTE.value, TrainingMode.SUSTAIN.value):
+            self.stack.setCurrentWidget(self.tuner)
+            self.tuner.set_exercise(exercise)
         else:
-            self._plot.setYRange(self._lo_midi, self._hi_midi, padding=0)
-            self._draw_reference()
+            self.stack.setCurrentWidget(self.melody_graph)
+            self.melody_graph.set_exercise(exercise)
 
     def reset(self):
-        self._user.clear()
-        self._t0 = 0.0
-        if _PG:
-            self._user_line.setData([], [])
-            self._user_scatter.setData([], [])
+        self.tuner.reset()
+        self.melody_graph.reset()
+
+    def push(self, t: float, freq: float, confidence: float, target_midi: Optional[float] = None):
+        if self.stack.currentWidget() == self.tuner:
+            self.tuner.push(t, freq, confidence, target_midi)
         else:
-            self._plot.setUserData([], [], [])
-            self._plot.setNow(0.0)
+            self.melody_graph.push(t, freq, confidence, target_midi)
 
-    # -- realtime feed ----------------------------------------------------
-
-    def push(self, t: float, frequency: float, confidence: float):
-        """Add a live estimate (called from the GUI thread)."""
-        if self._t0 == 0.0:
-            self._t0 = t
-        rel = t - self._t0
-
-        # Update read-out.
-        if frequency > 0:
-            self._note_lbl.setText(notes.freq_to_note_name(frequency))
-            self._freq_lbl.setText(f"{frequency:.1f} Hz")
-            cents = notes.cents_off_nearest(frequency)
-            arrow = "in tune" if abs(cents) < 15 else (
-                f"{abs(cents):.0f}¢ {'sharp' if cents > 0 else 'flat'}")
-            self._conf_lbl.setText(f"{int(confidence * 100)}% · {arrow}")
-        else:
-            self._note_lbl.setText("—")
-            self._freq_lbl.setText("0 Hz")
-            self._conf_lbl.setText("listening…")
-
-        midi = notes.freq_to_midi(frequency) if frequency > 0 else np.nan
-        self._user.append((rel, midi, confidence))
-        if _PG:
-            self._redraw(rel)
-        else:
-            self._redraw(rel)
-
-    # -- drawing ----------------------------------------------------------
-
-    def _redraw(self, now: float):
-        xs, ys, brushes = [], [], []
-        for rel, midi, conf in self._user:
-            if np.isnan(midi):
-                continue
-            xs.append(rel)
-            ys.append(midi)
-            brushes.append(self._point_color(rel, midi))
-        if _PG:
-            # Scroll the window to follow "now".
-            x_end = max(WINDOW_SECONDS, now + 0.4)
-            self._plot.setXRange(x_end - WINDOW_SECONDS, x_end, padding=0)
-            self._now_line.setValue(now)
-            if xs:
-                self._user_line.setData(xs, ys)
-                self._user_scatter.setData(xs, ys, brush=brushes)
-        else:
-            self._plot.setUserData(xs, ys, brushes)
-            self._plot.setNow(now)
-
-    def _point_color(self, rel: float, midi: float):
-        """Colour each user point by how close it is to the target at that time."""
-        if self._exercise is None:
-            return pg.mkBrush(Color.USER_GOOD) if _PG else Color.USER_GOOD
-        ref_midi = self._exercise.reference_midi_at(rel)
-        if np.isnan(ref_midi):
-            return pg.mkBrush(_rgba(Color.TEXT_MUTED, 0.6)) if _PG else Color.TEXT_MUTED
-        err = abs(midi - ref_midi) * 100  # cents
-        if err <= 35:
-            return pg.mkBrush(Color.USER_GOOD) if _PG else Color.USER_GOOD
-        if err <= 90:
-            return pg.mkBrush(Color.WARN) if _PG else Color.WARN
-        return pg.mkBrush(Color.USER_BAD) if _PG else Color.USER_BAD
-
-    def _draw_reference(self):
-        if self._exercise is None:
-            return
-        xs, ys = [], []
-        for ev in self._exercise.events:
-            xs += [ev.start, ev.end, ev.end]
-            ys += [ev.midi, ev.midi, np.nan]   # NaN breaks the line between notes
-        if _PG:
-            self._ref_curve.setData(np.array(xs), np.array(ys), connect="finite")
-        else:
-            self._plot.setReference(xs, ys)
-
-    def _apply_note_grid(self):
-        """Label the y-axis with note names at each semitone."""
-        if not _PG:
-            return
-        ticks = []
-        for m in range(int(self._lo_midi), int(self._hi_midi) + 1):
-            ticks.append((m, notes.midi_to_note_name(m)))
-        self._plot.getAxis("left").setTicks([ticks])
-        self._plot.showGrid(x=False, y=True, alpha=0.12)
+    def set_guidance(self, text: str, color: str):
+        # We pass guidance down if it's the tuner, or we could just ignore it for the new v3 design
+        pass

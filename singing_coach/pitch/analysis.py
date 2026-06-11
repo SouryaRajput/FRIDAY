@@ -73,7 +73,7 @@ class PitchTrack:
 # Tunables
 # ────────────────────────────────────────────────────────────────────
 
-CONF_GATE = 0.45          # frames below this confidence are treated as unvoiced
+CONF_GATE = 0.60          # frames below this confidence are treated as unvoiced
 MIN_SEGMENT_FRAMES = 3    # ignore segments shorter than this (clicks/glottal)
 MIN_VIBRATO_EXTENT = 35   # cents peak-to-peak below which it isn't real vibrato
 

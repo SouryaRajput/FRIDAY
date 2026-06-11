@@ -61,7 +61,7 @@ class MicButton(QWidget):
         super().__init__(parent)
         self._d = diameter
         # Extra room around the button for the glow halo.
-        self.setFixedSize(diameter + 80, diameter + 80)
+        self.setFixedSize(diameter + 32, diameter + 32)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self._state = MicState.IDLE
         self._t = 0.0
@@ -124,7 +124,7 @@ class MicButton(QWidget):
         else:
             pulse = 0.5
 
-        halo_r = r + 18 + 22 * pulse
+        halo_r = r + 6 + 10 * pulse
         glow = QRadialGradient(cx, cy, halo_r)
         glow.setColorAt(0.55, QColor(base.red(), base.green(), base.blue(), 0))
         glow.setColorAt(0.78, QColor(base.red(), base.green(), base.blue(),
@@ -138,7 +138,7 @@ class MicButton(QWidget):
         if self._state in (MicState.LISTENING, MicState.RECORDING):
             for k in range(2):
                 phase = (self._t * 0.8 + k * 0.5) % 1.0
-                ring_r = r + phase * 46
+                ring_r = r + phase * 16
                 alpha = int(120 * (1 - phase))
                 pen = QPen(QColor(base.red(), base.green(), base.blue(), alpha))
                 pen.setWidthF(2.0)

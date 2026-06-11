@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from singing_coach.domain import TrainingPlan
+from singing_coach.domain import TrainingPlan, TrainingMode
 from singing_coach.theme import Color, Font, Space, ghost_button_qss
 from singing_coach.ui.components import Card, heading, caption
 
@@ -31,39 +31,76 @@ def _body_panel(title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
 class HomePanel(QWidget):
     def __init__(self, on_start: Callable[[str], None], parent=None):
         super().__init__(parent)
-        page, root = _body_panel("Today's Training",
-                                 "A focused mix of weakness work, consolidation, and novelty.")
-        layout = QVBoxLayout(self)
-        layout.addWidget(page)
-        self._root = root
         self._on_start = on_start
+        
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(Space.LG)
+        
+        # Today's Goal
+        goal_card = Card(surface=Color.SURFACE)
+        goal_layout = QVBoxLayout()
+        goal_layout.addWidget(heading("Today's Goal", Font.H2))
+        goal_layout.addWidget(caption("15 Minutes | Progress: 40%", Color.TEXT_MUTED, Font.BODY))
+        goal_card.body().addLayout(goal_layout)
+        layout.addWidget(goal_card)
+        
+        # Training Sections Container
         self._cards = QVBoxLayout()
-        root.addLayout(self._cards)
-        root.addStretch()
+        self._cards.setSpacing(Space.MD)
+        layout.addLayout(self._cards)
+        layout.addStretch()
 
     def set_plan(self, plan: TrainingPlan) -> None:
         while self._cards.count():
             item = self._cards.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        for plan_item in plan.items:
+                
+        def create_card(title: str, subtitle: str, detail: str, mode: str, btn_text: str):
             card = Card(surface=Color.SURFACE)
             body = card.body()
             row = QHBoxLayout()
+            
             texts = QVBoxLayout()
-            texts.addWidget(heading(plan_item.mode.value.replace("_", " ").title(),
-                                    Font.H2))
-            texts.addWidget(caption(plan_item.purpose, Color.TEXT_MUTED,
-                                    Font.SMALL))
+            texts.addWidget(heading(title, Font.H3))
+            texts.addWidget(caption(subtitle, Color.TEXT, Font.BODY))
+            texts.addWidget(caption(detail, Color.TEXT_FAINT, Font.SMALL))
             row.addLayout(texts, stretch=1)
-            button = QPushButton("Start")
+            
+            button = QPushButton(btn_text)
             button.setStyleSheet(ghost_button_qss())
-            button.clicked.connect(
-                lambda checked=False, mode=plan_item.mode.value:
-                self._on_start(mode))
+            button.clicked.connect(lambda checked=False, m=mode: self._on_start(m))
             row.addWidget(button)
+            
             body.addLayout(row)
-            self._cards.addWidget(card)
+            return card
+
+        # Primary Training: Melody Mimic
+        self._cards.addWidget(create_card(
+            "Continue Training", "Melody Mimic", "Difficulty: Easy • Estimated: 3 min", 
+            TrainingMode.MELODY_MIMIC.value, "Continue"
+        ))
+
+        # Song Practice
+        self._cards.addWidget(create_card(
+            "Song Practice", "Perfect", "Phrase 3 of 18 • Progress: 18%", 
+            TrainingMode.SONG_PHRASE.value, "Resume"
+        ))
+
+        # Weakness Focus (Mocked for now, normally populated from plan)
+        self._cards.addWidget(create_card(
+            "Weakness Focus", "Pitch Matching", "D3 → E3", 
+            TrainingMode.INTERVAL_REPEAT.value, "Practice"
+        ))
+        
+        # Achievements snippet
+        ach_card = Card(surface=Color.SURFACE)
+        ach_layout = QVBoxLayout()
+        ach_layout.addWidget(heading("Recent Achievements", Font.H3))
+        ach_layout.addWidget(caption("🎯 Pitch Sniper (2 days ago)", Color.USER_GOOD, Font.BODY))
+        ach_card.body().addLayout(ach_layout)
+        self._cards.addWidget(ach_card)
 
 
 class ProgressPanel(QWidget):

@@ -22,6 +22,18 @@ class ICP:
 
 
 @dataclass
+class NegativeICP:
+    """Who should *not* be approached — people who will never buy. Keeping this
+    explicit is what stops the system devolving into spraying students, hobbyists
+    and tyre-kickers (the brief's "WHO WILL NEVER BUY")."""
+    description: str = ""
+    # Personas to actively reject (e.g. "Students", "Casual hobbyists").
+    reject_roles: List[str] = field(default_factory=list)
+    # Human-readable reasons each group is excluded.
+    reasons: List[str] = field(default_factory=list)
+
+
+@dataclass
 class BuyerPersona:
     title: str = ""
     role: str = ""
@@ -58,8 +70,13 @@ class ProjectReport:
     competitors: List[str] = field(default_factory=list)
     pain_points: List[str] = field(default_factory=list)
     icp: ICP = field(default_factory=ICP)
+    negative_icp: NegativeICP = field(default_factory=NegativeICP)
     buyer_personas: List[BuyerPersona] = field(default_factory=list)
     value_propositions: List[ValueProp] = field(default_factory=list)
+    # Commercial context the discovery/outreach/deal-value layers reason over.
+    common_objections: List[str] = field(default_factory=list)
+    use_cases: List[str] = field(default_factory=list)
+    deal_value_signals: List[str] = field(default_factory=list)
     source: str = "heuristic"        # "llm" or "heuristic"
 
     def to_dict(self) -> Dict[str, Any]:
@@ -69,6 +86,9 @@ class ProjectReport:
     def from_dict(cls, d: Dict[str, Any]) -> "ProjectReport":
         d = dict(d)
         d["icp"] = ICP(**d.get("icp", {})) if isinstance(d.get("icp"), dict) else ICP()
+        d["negative_icp"] = (NegativeICP(**d["negative_icp"])
+                             if isinstance(d.get("negative_icp"), dict)
+                             else NegativeICP())
         d["buyer_personas"] = [BuyerPersona(**p) if isinstance(p, dict) else p
                                for p in d.get("buyer_personas", [])]
         d["value_propositions"] = [ValueProp(**v) if isinstance(v, dict) else v

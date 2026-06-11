@@ -26,6 +26,7 @@ class ExerciseType(str, Enum):
     SCALE = "scale"
     INTERVAL = "interval"
     MELODY = "melody"
+    SONG_PHRASE = "song_phrase"
 
 
 class Difficulty(str, Enum):
@@ -56,6 +57,7 @@ class NoteEvent:
     midi: int
     start: float          # seconds from exercise start
     duration: float       # seconds
+    lyric: str = ""       # Optional word/syllable for song phrases
 
     @property
     def end(self) -> float:

@@ -83,6 +83,7 @@ class Font:
     DISPLAY = 34   # hero numbers (score)
     H1      = 22
     H2      = 17
+    H3      = 15
     BODY    = 14
     SMALL   = 12
     TINY    = 10

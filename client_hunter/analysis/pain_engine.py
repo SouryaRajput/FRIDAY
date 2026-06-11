@@ -24,13 +24,23 @@ from client_hunter import llm
 from client_hunter.analysis.models import ProjectReport, PainPoint, PainDatabase
 
 # Intent cue templates — how real people phrase active demand.
-_QUERY_TEMPLATES = [
+#
+# The PROBLEM-SEEKER phrasings come FIRST: the brief's killer feature is finding
+# people who are *already trying to solve* the problem (buying signals), not just
+# anyone who mentions the topic. These map to HIGH/URGENT intent downstream.
+_PROBLEM_SEEKER_TEMPLATES = [
+    "anyone know a tool for {pain}",
+    "looking for recommendations {pain}",
+    "we still do this manually {pain}",
+    "evaluating alternatives for {pain}",
+    "best tool to {pain}",
+    "hiring someone to {pain}",
+]
+_QUERY_TEMPLATES = _PROBLEM_SEEKER_TEMPLATES + [
     "{pain}",
     "how do I {pain}",
     "tool to {pain}",
-    "recommendations for {pain}",
     "frustrated with {pain}",
-    "alternative for {pain}",
     "is there a better way to {pain}",
 ]
 
@@ -124,18 +134,17 @@ class PainDetectionEngine:
 
     def _queries(self, pain: str, keywords: List[str]) -> List[str]:
         core = " ".join(keywords[:4]) if keywords else pain
-        queries = []
-        for tmpl in _QUERY_TEMPLATES:
-            q = tmpl.format(pain=core)
-            queries.append(q)
-        # Add a couple of demand-signal variants.
+        # Lead with problem-seeker (buying-signal) phrasings, but always keep the
+        # bare pain term so recall doesn't collapse to only high-intent phrasings.
+        queries = [t.format(pain=core) for t in _PROBLEM_SEEKER_TEMPLATES[:4]]
+        queries.append(core)                       # bare topic — broad recall
+        queries.append(f"frustrated with {core}")  # active-pain language
         queries.append(f"{core} recommendations")
-        queries.append(f"hiring help with {core}")
-        # De-dup.
+        # De-dup, preserve order.
         seen, out = set(), []
         for q in queries:
             q = re.sub(r"\s+", " ", q).strip()
-            if q.lower() not in seen:
+            if q and q.lower() not in seen:
                 seen.add(q.lower())
                 out.append(q)
         return out[:6]

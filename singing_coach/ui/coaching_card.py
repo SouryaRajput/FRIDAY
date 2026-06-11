@@ -51,8 +51,19 @@ class TipWidget(QFrame):
             f"background: transparent; border: none;")
         lay.addWidget(title)
 
-        for label, text in (("What", tip.what), ("Why", tip.why), ("How", tip.how)):
+        for label, text in (("What", tip.what), ("Why", tip.why)):
             lay.addWidget(self._line(label, text, color))
+
+        lbl = QLabel(f'<span style="color:{color}; font-weight:700;">• Practice Path:</span>')
+        lbl.setStyleSheet(f"font-size: {Font.BODY}px; background: transparent; border: none;")
+        lay.addWidget(lbl)
+        
+        for i, step in enumerate(tip.how, 1):
+            step_lbl = QLabel(f'<span style="color:{Color.TEXT_MUTED};">&nbsp;&nbsp;{i}. {step}</span>')
+            step_lbl.setWordWrap(True)
+            step_lbl.setTextFormat(Qt.TextFormat.RichText)
+            step_lbl.setStyleSheet(f"font-size: {Font.BODY}px; background: transparent; border: none;")
+            lay.addWidget(step_lbl)
 
         if tip.drills:
             drill = tip.drills[0]
@@ -74,7 +85,7 @@ class TipWidget(QFrame):
 
     @staticmethod
     def _line(label: str, text: str, color: str) -> QLabel:
-        lbl = QLabel(f'<span style="color:{color}; font-weight:700;">{label}:</span> '
+        lbl = QLabel(f'<span style="color:{color}; font-weight:700;">• {label}:</span> '
                      f'<span style="color:{Color.TEXT_MUTED};">{text}</span>')
         lbl.setWordWrap(True)
         lbl.setTextFormat(Qt.TextFormat.RichText)

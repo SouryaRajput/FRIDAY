@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel
 from PyQt6.QtCore import Qt
 
 from singing_coach.theme import Color, Font, Space, score_color, score_label
@@ -44,8 +44,11 @@ class ResultsCard(Card):
         bars.setSpacing(Space.MD)
         bars.addStretch()
         self._pitch = MetricBar("Pitch Accuracy")
+        self._pitch.setMinimumWidth(160)
         self._rhythm = MetricBar("Rhythm Accuracy")
+        self._rhythm.setMinimumWidth(160)
         self._consistency = MetricBar("Consistency")
+        self._consistency.setMinimumWidth(160)
         for bar in (self._pitch, self._rhythm, self._consistency):
             bars.addWidget(bar)
         bars.addStretch()
@@ -53,12 +56,17 @@ class ResultsCard(Card):
 
         b.addLayout(content)
 
-        self._components = QLabel("")
-        self._components.setWordWrap(True)
-        self._components.setStyleSheet(
-            f"color: {Color.TEXT_MUTED}; font-size: {Font.SMALL}px; "
-            "background: transparent;")
-        b.addWidget(self._components)
+        self._components_host = QWidget()
+        self._components_lay = QGridLayout(self._components_host)
+        self._components_lay.setContentsMargins(0, 0, 0, 0)
+        self._components_lay.setSpacing(Space.MD)
+        b.addWidget(self._components_host)
+
+        self._avg_freq_lbl = QLabel("")
+        self._avg_freq_lbl.setStyleSheet(
+            f"color: {Color.INFO}; font-size: {Font.BODY}px; "
+            "font-weight: 600; background: transparent;")
+        b.addWidget(self._avg_freq_lbl)
 
         # Empty / invalid message (hidden by default).
         self._message = QLabel("")
@@ -69,7 +77,12 @@ class ResultsCard(Card):
             f"background: {Color.rgba(Color.WARN, 0.08)}; "
             f"border-radius: 12px; padding: 14px;")
         self._message.hide()
-        self._components.clear()
+        self._message.hide()
+        # Clear components layout
+        while self._components_lay.count():
+            item = self._components_lay.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
         b.addWidget(self._message)
 
         self.show_placeholder()
@@ -82,6 +95,7 @@ class ResultsCard(Card):
         self._pitch.set_value(0, Color.SURFACE_3)
         self._rhythm.set_value(0, Color.SURFACE_3)
         self._consistency.set_value(0, Color.SURFACE_3)
+        self._avg_freq_lbl.hide()
         self._message.hide()
 
     def show_report(self, report: ScoreReport):
@@ -92,7 +106,11 @@ class ResultsCard(Card):
                 bar.set_value(0, Color.SURFACE_3)
             self._message.setText(report.message or "Couldn't score that attempt.")
             self._message.show()
-            self._components.clear()
+            while self._components_lay.count():
+                item = self._components_lay.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            self._avg_freq_lbl.hide()
             return
 
         self._message.hide()
@@ -102,10 +120,64 @@ class ResultsCard(Card):
         self._pitch.set_value(report.pitch, score_color(report.pitch))
         self._rhythm.set_value(report.rhythm, score_color(report.rhythm))
         self._consistency.set_value(report.consistency, score_color(report.consistency))
+        
+        if report.diagnostics.mean_frequency > 0:
+            self._avg_freq_lbl.setText(f"Average Pitch Frequency: {report.diagnostics.mean_frequency:.1f} Hz")
+            self._avg_freq_lbl.show()
+        else:
+            self._avg_freq_lbl.hide()
 
     def show_attempt(self, report: ScoreReport, attempt) -> None:
         self.show_report(report)
         if attempt.valid and attempt.components:
-            self._components.setText("  ·  ".join(
-                f"{name.replace('_', ' ').title()} {value:.0f}"
-                for name, value in attempt.components.items()))
+            while self._components_lay.count():
+                item = self._components_lay.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            
+            row, col = 0, 0
+            for name, value in attempt.components.items():
+                w = QWidget()
+                w.setStyleSheet(f"background: {Color.SURFACE_2}; border-radius: {Radius.MD}px; border: 1px solid {Color.BORDER};")
+                l = QVBoxLayout(w)
+                l.setContentsMargins(Space.MD, 10, Space.MD, 10)
+                l.setSpacing(0)
+                
+                # Map old scorer keys to requested UX names if possible
+                title = name.replace('_', ' ').title()
+                reason_text = "Analysis complete"
+                diag = report.diagnostics
+                
+                if title == "Pitch": 
+                    title = "Landing"
+                    if diag.worst_note: reason_text = f"Struggled on {diag.worst_note['name']}"
+                    else: reason_text = "Good landing"
+                elif title == "Absolute Pitch": 
+                    title = "Pitch Accuracy"
+                    reason_text = f"Avg error: {int(diag.mean_signed_cents)}¢"
+                elif title == "Pitch Stability": 
+                    title = "Vibrato / Stability"
+                    reason_text = f"Spread: {int(diag.instability)}¢"
+                elif title == "Timing": 
+                    title = "Reaction Time"
+                    reason_text = f"Offset: {diag.timing_offset:.2f}s"
+                elif title == "Consistency":
+                    reason_text = f"Held for {diag.coverage*100:.0f}%"
+                
+                v_lbl = QLabel(f"{value:.1f}")
+                v_lbl.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.H3}px; font-weight: 800; background: transparent; border: none;")
+                t_lbl = QLabel(title.upper())
+                t_lbl.setStyleSheet(f"color: {Color.TEXT_FAINT}; font-size: {Font.TINY}px; font-weight: 700; letter-spacing: 1px; background: transparent; border: none;")
+                
+                r_lbl = QLabel(reason_text)
+                r_lbl.setWordWrap(True)
+                r_lbl.setStyleSheet(f"color: {Color.TEXT_MUTED}; font-size: 11px; background: transparent; border: none;")
+                
+                l.addWidget(v_lbl)
+                l.addWidget(t_lbl)
+                l.addWidget(r_lbl)
+                self._components_lay.addWidget(w, row, col)
+                col += 1
+                if col > 3:
+                    col = 0
+                    row += 1

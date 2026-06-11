@@ -35,18 +35,32 @@ INTERVALS_MED = [("Perfect 4th", 5), ("Major 6th", 9), ("Minor 3rd", 3)]
 INTERVALS_HARD = [("Major 7th", 11), ("Tritone", 6), ("Minor 2nd", 1),
                   ("Minor 6th", 8), ("Major 2nd", 2)]
 
-# A couple of well-known phrases (relative semitones, beats) so "Sing Happy
-# Birthday" etc. work out of the box. Transposed to a comfortable root.
+# A couple of well-known phrases (relative semitones, beats, optional lyric)
 SONG_SNIPPETS = {
     "Happy Birthday": [
-        (0, 0.75), (0, 0.25), (2, 1), (0, 1), (5, 1), (4, 2),
+        (0, 0.75, "Hap-"), (0, 0.25, "py"), (2, 1, "birth-"), (0, 1, "day"), (5, 1, "to"), (4, 2, "you"),
     ],
     "Twinkle, Twinkle": [
-        (0, 1), (0, 1), (7, 1), (7, 1), (9, 1), (9, 1), (7, 2),
+        (0, 1, "Twin-"), (0, 1, "kle"), (7, 1, "twin-"), (7, 1, "kle"), (9, 1, "lit-"), (9, 1, "tle"), (7, 2, "star"),
     ],
     "Ode to Joy": [
-        (4, 1), (4, 1), (5, 1), (7, 1), (7, 1), (5, 1), (4, 1), (2, 1),
+        (4, 1, "Freu-"), (4, 1, "de"), (5, 1, "schö-"), (7, 1, "ner"), (7, 1, "Göt-"), (5, 1, "ter-"), (4, 1, "fun-"), (2, 1, "ken"),
     ],
+}
+
+SONG_PHRASES = {
+    "Perfect": [
+        (0, 1, "I"), (2, 1, "found"), (4, 1, "a"), (2, 2, "love"),
+    ],
+    "Someone Like You": [
+        (0, 1, "Ne-"), (0, 1, "ver"), (4, 1, "mind"), (2, 1, "I'll"), (0, 2, "find"),
+    ],
+    "Let It Be": [
+        (4, 1, "Let"), (2, 1, "it"), (0, 2, "be"),
+    ],
+    "Hallelujah": [
+        (0, 1, "Hal-"), (4, 1, "le-"), (7, 2, "lu-"), (5, 1, "jah"),
+    ]
 }
 
 
@@ -130,10 +144,41 @@ class ExerciseGenerator:
             exercise.instruction = (
                 "Sing each comfortable note. Stop before strain; range is never "
                 "a test of how hard you can push.")
+        elif mode == TrainingMode.MELODY_MIMIC:
+            exercise = self._random_melody(difficulty)
+            exercise.type = ExerciseType.MELODY
+            exercise.title = "Melody Mimic"
+            exercise.instruction = "Listen to the melody, visualize the shape, and repeat it."
+        elif mode == TrainingMode.SONG_PREP:
+            exercise = self._random_melody(difficulty)
+            exercise.type = ExerciseType.MELODY
+            count = 3 if difficulty.level <= 1 else (5 if difficulty.level <= 3 else 8)
+            exercise.events = exercise.events[:count]
+            exercise.title = f"{count}-Note Prep Phrase"
+            exercise.instruction = f"Sing this {count}-note pattern as prep for a real song."
+        elif mode == TrainingMode.SONG_PHRASE:
+            exercise = self._song_phrase(difficulty)
         else:
             exercise = self.generate(difficulty)
         exercise.training_mode = mode.value
         return exercise
+        
+    def _song_phrase(self, difficulty: Difficulty) -> Exercise:
+        p = _PROFILES[difficulty]
+        beat = 60.0 / p["bpm"]
+        title, snippet = self._rng.choice(list(SONG_PHRASES.items()))
+        top = max(s for s, _, _ in snippet)
+        root = self._pick_root(top)
+        events, t = [], 0.0
+        for semi, beats, lyric in snippet:
+            events.append(NoteEvent(midi=root + semi, start=t, duration=beats * beat, lyric=lyric))
+            t += beats * beat
+        return Exercise(
+            type=ExerciseType.SONG_PHRASE, title=f"{title} (Phrase)",
+            instruction=f"Listen, hum, then sing the lyrics for this phrase from '{title}'.",
+            events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
+            tolerance_cents=p["tol"], tags=["song", "phrase"]
+        )
 
     def drill_for_notes(self, midi_a: int, midi_b: int,
                         difficulty: Difficulty, repeats: int = 4) -> Exercise:
@@ -229,11 +274,11 @@ class ExerciseGenerator:
         # Beginners/easy get a known song; harder tiers get generated phrases.
         if difficulty.level <= 1 or self._rng.random() < 0.5:
             title, snippet = self._rng.choice(list(SONG_SNIPPETS.items()))
-            top = max(s for s, _ in snippet)
+            top = max(s for s, _, _ in snippet)
             root = self._pick_root(top)
             events, t = [], 0.0
-            for semi, beats in snippet:
-                events.append(NoteEvent(root + semi, t, beats * beat))
+            for semi, beats, lyric in snippet:
+                events.append(NoteEvent(midi=root + semi, start=t, duration=beats * beat, lyric=lyric))
                 t += beats * beat
             return Exercise(
                 type=ExerciseType.MELODY, title=f"Sing {title}",

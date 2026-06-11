@@ -21,7 +21,7 @@ from typing import List
 from client_hunter import llm
 from client_hunter.workspace.analyzer import ProjectCorpus
 from client_hunter.analysis.models import (
-    ProjectReport, ICP, BuyerPersona, ValueProp,
+    ProjectReport, ICP, NegativeICP, BuyerPersona, ValueProp,
 )
 
 # Industry classifier — keyword sets mapped to a canonical industry + a default
@@ -75,8 +75,14 @@ class ProjectAnalysisAgent:
             "unique_advantages[], pricing_signals[], competitors[], "
             "pain_points[] (problems the product solves for its customer), "
             "icp{description, company_size, industries[], roles[], geographies[]}, "
+            "negative_icp{description, reject_roles[] (who will NEVER buy — e.g. "
+            "students, hobbyists, no-budget users), reasons[]}, "
             "buyer_personas[{title, role, goals[], frustrations[]}], "
-            "value_propositions[{pain, statement}].")
+            "value_propositions[{pain, statement}], "
+            "common_objections[] (objections a buyer would raise), "
+            "use_cases[] (typical concrete use cases), "
+            "deal_value_signals[] (cues about willingness/ability to pay and "
+            "company size — e.g. 'team tool', 'enterprise', 'solo/indie').")
         data = llm.complete_json(system, user)
         if not data:
             return None
@@ -101,6 +107,10 @@ class ProjectAnalysisAgent:
                     roles=llm.as_list(icp_d.get("roles")),
                     geographies=llm.as_list(icp_d.get("geographies")),
                 ),
+                negative_icp=self._negative_icp_from_llm(data.get("negative_icp")),
+                common_objections=llm.as_list(data.get("common_objections"))[:8],
+                use_cases=llm.as_list(data.get("use_cases"))[:8],
+                deal_value_signals=llm.as_list(data.get("deal_value_signals"))[:8],
                 buyer_personas=[
                     BuyerPersona(
                         title=str(p.get("title", "")), role=str(p.get("role", "")),
@@ -117,9 +127,27 @@ class ProjectAnalysisAgent:
             )
             if not report.pain_points:
                 report.pain_points = self._fallback_pains(corpus, report)
+            if not report.negative_icp.reject_roles:
+                report.negative_icp = self._default_negative_icp(report.industry)
+            if not report.common_objections:
+                report.common_objections = self._default_objections(report)
+            if not report.use_cases:
+                report.use_cases = report.benefits[:4]
+            if not report.deal_value_signals:
+                report.deal_value_signals = self._infer_deal_signals(corpus, report)
             return report
         except Exception:
             return None
+
+    @staticmethod
+    def _negative_icp_from_llm(raw) -> NegativeICP:
+        if not isinstance(raw, dict):
+            return NegativeICP()
+        return NegativeICP(
+            description=str(raw.get("description", "")),
+            reject_roles=llm.as_list(raw.get("reject_roles"))[:8],
+            reasons=llm.as_list(raw.get("reasons"))[:8],
+        )
 
     # ── Heuristic path ───────────────────────────────────────────────
 
@@ -154,6 +182,7 @@ class ProjectAnalysisAgent:
                 industries=[industry],
                 roles=default_roles,
                 geographies=["Global (English-speaking)"]),
+            negative_icp=self._default_negative_icp(industry),
             buyer_personas=[
                 BuyerPersona(title=role, role=role,
                              goals=[f"Adopt {corpus.name} to solve a real problem"],
@@ -162,9 +191,61 @@ class ProjectAnalysisAgent:
             value_propositions=[
                 ValueProp(pain=p, statement=f"{corpus.name} helps you {self._invert(p)}")
                 for p in pains[:5]],
+            common_objections=self._default_objections_for(corpus.name, pains),
+            use_cases=benefits[:4] or features[:4],
+            deal_value_signals=self._infer_deal_signals(corpus, None, industry),
             source="heuristic",
         )
         return report
+
+    # ── commercial-context helpers (shared by both paths) ─────────────
+
+    @staticmethod
+    def _default_negative_icp(industry: str) -> NegativeICP:
+        """Who will *never* buy. Deliberately conservative so the discovery and
+        scoring layers can down-rank tyre-kickers."""
+        return NegativeICP(
+            description=(f"People in or around {industry or 'this space'} with no "
+                         "budget, no authority, or no real intent to pay."),
+            reject_roles=["Students", "Casual hobbyists", "Job seekers",
+                          "Random developers browsing", "Free-tier-only users"],
+            reasons=[
+                "No purchasing power or budget authority.",
+                "Exploring/learning, not evaluating a paid solution.",
+                "Wants a free/DIY answer, won't convert to revenue.",
+            ],
+        )
+
+    def _default_objections(self, report: ProjectReport) -> List[str]:
+        return self._default_objections_for(report.name, report.pain_points)
+
+    @staticmethod
+    def _default_objections_for(name: str, pains: List[str]) -> List[str]:
+        return [
+            "We already have a tool / process for this.",
+            "Not sure it's worth switching — what's the real ROI?",
+            f"Is {name} mature/secure enough to rely on?",
+            "We don't have time to evaluate something new right now.",
+            "Pricing — will this fit our budget?",
+        ]
+
+    def _infer_deal_signals(self, corpus, report, industry: str = "") -> List[str]:
+        low = corpus.combined_text().lower()
+        industry = industry or (report.industry if report else "")
+        signals: List[str] = []
+        if any(k in low for k in ("team", "organization", "organisation", "workspace",
+                                  "collaborat", "seat")):
+            signals.append("team/multi-seat usage (higher deal value)")
+        if any(k in low for k in ("enterprise", "sso", "compliance", "audit", "soc 2")):
+            signals.append("enterprise readiness signals")
+        if any(k in low for k in ("indie", "solo", "personal", "hobby")):
+            signals.append("indie/solo positioning (smaller deals)")
+        if any(k in low for k in ("subscription", "per month", "per seat", "/mo",
+                                  "pricing", "paid plan")):
+            signals.append("recurring subscription pricing")
+        if not signals:
+            signals.append(f"mid-market {industry or 'software'} buyer (medium deal)")
+        return signals[:6]
 
     # ── heuristic helpers ────────────────────────────────────────────
 

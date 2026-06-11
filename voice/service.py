@@ -44,6 +44,28 @@ def run_voice_service():
     sm.transition(AgentState.SLEEPING)
     _start_ui_listener()
 
+    import threading
+    import sys
+    def _terminal_listener():
+        while True:
+            try:
+                line = sys.stdin.readline()
+                if not line:
+                    break
+                text = line.strip()
+                if text:
+                    print("\r" + " " * 150 + "\r", end="")
+                    print(f"You (Terminal): {text}")
+                    # Allow terminal text to wake up the system if it's sleeping/processing
+                    sm.transition(AgentState.PROCESSING)
+                    bus.emit("SPEECH_RECOGNIZED", text)
+            except EOFError:
+                break
+            except Exception as e:
+                print(f"[Terminal Input Error] {e}")
+                
+    threading.Thread(target=_terminal_listener, daemon=True, name="terminal-listener").start()
+
     while True:
         # Check timeouts for followups or idle sleep
         now = time.time()

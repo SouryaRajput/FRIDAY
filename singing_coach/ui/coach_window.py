@@ -28,7 +28,7 @@ from typing import Optional
 import numpy as np
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QSizePolicy,
     QComboBox, QStackedWidget,
 )
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QObject
@@ -60,6 +60,8 @@ from singing_coach.progression import (
 from singing_coach.ui.v2_panels import (
     HomePanel, ProfilePanel, ProgressPanel, RangePanel,
 )
+from singing_coach.ui.sidebar import Sidebar
+from singing_coach.ui.note_picker import NotePickerDialog
 
 
 # Timing of the record flow.
@@ -155,24 +157,24 @@ class SingingCoachWindow(QWidget):
     # ── UI construction ───────────────────────────────────────────────
 
     def _build_ui(self):
-        root = QVBoxLayout(self)
-        root.setContentsMargins(Space.LG, Space.LG, Space.LG, Space.LG)
-        root.setSpacing(Space.LG)
+        root = QHBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # ── Sidebar ──
+        self.sidebar = Sidebar()
+        self.sidebar.nav_clicked.connect(self._on_sidebar_nav)
+        root.addWidget(self.sidebar)
+
+        # ── Main Content Area ──
+        main_area = QWidget()
+        main_lay = QVBoxLayout(main_area)
+        main_lay.setContentsMargins(Space.XL, Space.XL, Space.XL, Space.XL)
+        main_lay.setSpacing(Space.LG)
 
         self.header = Header()
-        root.addWidget(self.header)
-
-        nav = QHBoxLayout()
-        self._nav_buttons = []
-        for index, title in enumerate(("Home", "Train", "Progress", "Range", "Profile")):
-            button = QPushButton(title)
-            button.setStyleSheet(ghost_button_qss())
-            button.clicked.connect(
-                lambda checked=False, page=index: self._show_page(page))
-            nav.addWidget(button)
-            self._nav_buttons.append(button)
-        nav.addStretch()
-        root.addLayout(nav)
+        self.header.choose_note_btn.clicked.connect(self._on_choose_note)
+        main_lay.addWidget(self.header)
 
         self.pages = QStackedWidget()
         self.home_panel = HomePanel(self._start_plan_mode)
@@ -192,12 +194,53 @@ class SingingCoachWindow(QWidget):
         body.addLayout(self._build_left_column(), stretch=6)
         body.addLayout(self._build_right_column(), stretch=5)
         training_root.addLayout(body)
+        
         self.pages.addWidget(training)
         self.pages.addWidget(self.progress_panel)
         self.pages.addWidget(self.range_panel)
         self.pages.addWidget(self.profile_panel)
-        root.addWidget(self.pages, stretch=1)
+        
+        main_lay.addWidget(self.pages, stretch=1)
+        root.addWidget(main_area, stretch=1)
+        
         self.pages.setCurrentIndex(1)
+        
+        # ── Developer Overlay ──
+        self.dev_overlay = QLabel(self)
+        self.dev_overlay.setStyleSheet(
+            "background-color: rgba(0, 0, 0, 0.85); "
+            "color: #00FF00; "
+            "font-family: 'Courier New', monospace; "
+            "font-size: 13px; "
+            "font-weight: bold; "
+            "padding: 12px; "
+            "border: 1px solid #00FF00; "
+            "border-radius: 8px;"
+        )
+        self.dev_overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.dev_overlay.setFixedSize(300, 200)
+        self.dev_overlay.hide()
+        
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "dev_overlay"):
+            # Position at bottom right
+            self.dev_overlay.move(self.width() - self.dev_overlay.width() - 20, 
+                                  self.height() - self.dev_overlay.height() - 20)
+            
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_D and (event.modifiers() & Qt.KeyboardModifier.ControlModifier or event.modifiers() & Qt.KeyboardModifier.MetaModifier):
+            if hasattr(self, "dev_overlay"):
+                self.dev_overlay.setVisible(not self.dev_overlay.isVisible())
+                if self.dev_overlay.isVisible():
+                    self.dev_overlay.raise_()
+        else:
+            super().keyPressEvent(event)
+        
+    def _on_sidebar_nav(self, name: str):
+        mapping = {"Home": 0, "Train": 1, "Progress": 2, "Range": 3, "Profile": 4}
+        if name in mapping:
+            self.pages.setCurrentIndex(mapping[name])
 
     def _build_left_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
@@ -210,25 +253,66 @@ class SingingCoachWindow(QWidget):
         top = QHBoxLayout()
         top.addWidget(caption("CURRENT EXERCISE", Color.TEXT_FAINT, Font.SMALL, 2.0))
         top.addStretch()
-        self.difficulty_pill = Pill("Easy", Color.ACCENT)
-        self.type_pill = Pill("", Color.INFO)
-        self.mode_combo = QComboBox()
-        for mode in (
-                TrainingMode.PITCH_MATCH, TrainingMode.SUSTAIN,
-                TrainingMode.INTERVAL_REPEAT, TrainingMode.INTERVAL_IDENTIFY,
-                TrainingMode.SEQUENCE, TrainingMode.SCALE,
-                TrainingMode.RANGE_TEST):
-            self.mode_combo.addItem(mode.value.replace("_", " ").title(),
-                                    mode.value)
-        self.mode_combo.currentIndexChanged.connect(self._mode_changed)
-        top.addWidget(self.mode_combo)
-        top.addWidget(self.type_pill)
-        top.addWidget(self.difficulty_pill)
+        
+        # Difficulty and Duration are now in the header row of the layout
+        
         b.addLayout(top)
 
-        self.exercise_title = heading("—", Font.DISPLAY - 4)
-        self.exercise_title.setWordWrap(True)
-        b.addWidget(self.exercise_title)
+        # ── Info Grid ──
+        grid = QGridLayout()
+        grid.setSpacing(Space.LG)
+        
+        # Target Note Col
+        note_col = QVBoxLayout()
+        note_col.setSpacing(0)
+        self.ex_note_val = QLabel("—")
+        self.ex_note_val.setStyleSheet(f"color: {Color.TEXT}; font-size: 56px; font-weight: 800; background: transparent;")
+        
+        note_row = QHBoxLayout()
+        note_row.addWidget(self.ex_note_val)
+        
+        self.change_note_btn = QPushButton("✎ Change")
+        self.change_note_btn.setStyleSheet(ghost_button_qss())
+        self.change_note_btn.clicked.connect(self._on_choose_note)
+        self.change_note_btn.hide() # Hidden unless single note mode
+        note_row.addWidget(self.change_note_btn)
+        note_row.addStretch()
+        
+        self.note_chips = QLabel("")
+        self.note_chips.setWordWrap(True)
+        self.note_chips.setTextFormat(Qt.TextFormat.RichText)
+        
+        note_col.addLayout(note_row)
+        note_col.addWidget(self.note_chips)
+        grid.addLayout(note_col, 0, 0)
+        
+        # Target Freq Col
+        freq_col = QVBoxLayout()
+        freq_col.setSpacing(2)
+        freq_col.addWidget(caption("Target Frequency", Color.TEXT_FAINT))
+        self.ex_freq_val = QLabel("— Hz")
+        self.ex_freq_val.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.H3}px; font-weight: 700; background: transparent;")
+        freq_col.addWidget(self.ex_freq_val)
+        freq_col.addStretch()
+        grid.addLayout(freq_col, 0, 1)
+        
+        # Difficulty Col
+        diff_col = QVBoxLayout()
+        diff_col.setSpacing(2)
+        diff_col.addWidget(caption("Difficulty", Color.TEXT_FAINT))
+        self.ex_diff_val = QLabel("—")
+        self.ex_diff_val.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.BODY}px; font-weight: 600; background: transparent;")
+        diff_col.addWidget(self.ex_diff_val)
+        
+        diff_col.addSpacing(Space.MD)
+        diff_col.addWidget(caption("Duration", Color.TEXT_FAINT))
+        self.ex_dur_val = QLabel("— sec")
+        self.ex_dur_val.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.BODY}px; font-weight: 600; background: transparent;")
+        diff_col.addWidget(self.ex_dur_val)
+        diff_col.addStretch()
+        grid.addLayout(diff_col, 0, 2)
+        
+        b.addLayout(grid)
 
         self.exercise_instruction = QLabel("")
         self.exercise_instruction.setWordWrap(True)
@@ -236,55 +320,53 @@ class SingingCoachWindow(QWidget):
             f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; background: transparent;")
         b.addWidget(self.exercise_instruction)
 
-        self.note_chips = QLabel("")
-        self.note_chips.setWordWrap(True)
-        self.note_chips.setTextFormat(Qt.TextFormat.RichText)
-        b.addWidget(self.note_chips)
-
-        self.interval_answer = QComboBox()
-        self.interval_answer.addItem("Choose the interval you heard", "")
-        for name in (
-                "minor 2nd", "major 2nd", "minor 3rd", "major 3rd",
-                "perfect 4th", "perfect 5th", "minor 6th", "major 6th",
-                "octave"):
-            self.interval_answer.addItem(name.title(), name)
-        self.interval_answer.hide()
-        b.addWidget(self.interval_answer)
-
-        # --- Hear-an-example button ---
+        # --- Buttons ---
         ex_row = QHBoxLayout()
-        self.example_btn = QPushButton("▶  Hear example")
+        self.example_btn = QPushButton("▶  Hear Example (Cortesia)")
         self.example_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.example_btn.setStyleSheet(ghost_button_qss())
-        self.example_btn.setToolTip("Listen to how the note should be sung")
+        self.example_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: {Color.ACCENT};
+                color: #FFFFFF;
+                font-size: {Font.BODY}px;
+                font-weight: 600;
+                padding: 10px 20px;
+                border-radius: {Radius.MD}px;
+                border: none;
+            }}
+            QPushButton:hover {{ background: {Color.ACCENT_BRIGHT}; }}
+        """)
         self.example_btn.clicked.connect(self._on_hear_example)
         if not ExamplePlayer.available():
             self.example_btn.setEnabled(False)
-            self.example_btn.setToolTip("Audio output unavailable")
+            
+        self.my_ref_btn = QPushButton("♡  My Reference")
+        self.my_ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.my_ref_btn.setStyleSheet(ghost_button_qss())
+        
         ex_row.addWidget(self.example_btn)
+        ex_row.addWidget(self.my_ref_btn)
         ex_row.addStretch()
-        b.addLayout(ex_row)
-
-        # --- Mic + state ---
-        mic_row = QVBoxLayout()
-        mic_row.setSpacing(6)
-        self.mic = MicButton(diameter=124)
+        
+        # Mic + state moved to horizontal right of buttons
+        self.mic = MicButton(diameter=48)  # much smaller mic button to act as a record toggle
         self.mic.clicked.connect(self._on_mic_clicked)
-        mic_row.addWidget(self.mic, alignment=Qt.AlignmentFlag.AlignCenter)
-
+        ex_row.addWidget(self.mic)
+        
         self.state_label = QLabel("Tap to start")
-        self.state_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.state_label.setStyleSheet(
             f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; "
-            f"font-weight: 600; background: transparent; letter-spacing: 0.5px;")
-        mic_row.addWidget(self.state_label)
+            f"font-weight: 600; background: transparent;")
+        ex_row.addWidget(self.state_label)
+        
+        b.addLayout(ex_row)
+
         self.guidance_label = QLabel("Listen, then match the target")
         self.guidance_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.guidance_label.setStyleSheet(
-            f"color:{Color.INFO}; font-size:{Font.H1}px; font-weight:800; "
-            "background:transparent;")
-        mic_row.addWidget(self.guidance_label)
-        b.addLayout(mic_row)
+            f"color:{Color.INFO}; font-size:{Font.H2}px; font-weight:800; background:transparent;")
+        b.addWidget(self.guidance_label)
+        self.guidance_label.hide() # We will move guidance to Pitch Monitor instead
 
         col.addWidget(ex_card)
 
@@ -299,7 +381,7 @@ class SingingCoachWindow(QWidget):
         mon_top.addWidget(self.backend_label)
         mb.addLayout(mon_top)
         self.monitor = PitchMonitor()
-        self.monitor.setMinimumHeight(240)
+        self.monitor.setMinimumHeight(150)
         mb.addWidget(self.monitor, stretch=1)
         col.addWidget(mon_card, stretch=1)
 
@@ -341,15 +423,20 @@ class SingingCoachWindow(QWidget):
         self.example_player.stop()
         self.current_exercise = exercise
         mode = exercise.training_mode or exercise_to_timeline(exercise).mode.value
-        index = self.mode_combo.findData(mode)
-        if index >= 0:
-            self.mode_combo.blockSignals(True)
-            self.mode_combo.setCurrentIndex(index)
-            self.mode_combo.blockSignals(False)
-        self.exercise_title.setText(exercise.title)
+        
+        if len(exercise.events) == 1:
+            self.ex_note_val.setText(exercise.events[0].name)
+            self.ex_freq_val.setText(f"{exercise.events[0].frequency:.2f} Hz")
+            self.change_note_btn.show()
+        else:
+            self.ex_note_val.setText(exercise.title)
+            self.ex_freq_val.setText("—")
+            self.change_note_btn.hide()
+            
+        self.ex_diff_val.setText(exercise.difficulty.value)
+        self.ex_dur_val.setText(f"{exercise.duration:.1f} sec")
+        
         self.exercise_instruction.setText(exercise.instruction)
-        self.difficulty_pill.setText(exercise.difficulty.value)
-        self.type_pill.setText(exercise.type.value.replace("_", " ").title())
 
         chips = " ".join(
             f'<span style="background:{Color.rgba(Color.ACCENT, 0.14)};'
@@ -357,21 +444,46 @@ class SingingCoachWindow(QWidget):
             f'font-weight:700; font-size:{Font.SMALL}px;">{n}</span>'
             for n in exercise.note_names[:16])
         self.note_chips.setText(chips)
-        self.interval_answer.setVisible(
-            mode == TrainingMode.INTERVAL_IDENTIFY.value)
-        self.interval_answer.setCurrentIndex(0)
 
         self.monitor.set_exercise(exercise)
         self.guidance.reset()
         self.guidance.tolerance_cents = min(15.0, exercise.tolerance_cents)
-        self.guidance_label.setText("Listen, then match the target")
+        self.monitor.set_guidance("Listen, then match the target", Color.TEXT_MUTED)
         self.results.show_placeholder()
         self._set_state(MicState.IDLE)
 
     def _next_exercise(self):
-        mode = TrainingMode(self.mode_combo.currentData())
+        mode = TrainingMode.PITCH_MATCH
         nxt = self.generator.generate_mode(self.profile.difficulty_enum, mode)
         self._load_exercise(nxt)
+
+    def _on_choose_note(self):
+        current = 60
+        if self.current_exercise and len(self.current_exercise.events) == 1:
+            current = self.current_exercise.events[0].midi
+            
+        dialog = NotePickerDialog(current_midi=current, parent=self)
+        dialog.note_selected.connect(self._generate_custom_note)
+        dialog.exec()
+        
+    def _generate_custom_note(self, midi: int):
+        from singing_coach.exercises.models import Exercise, ExerciseType, NoteEvent
+        from singing_coach.pitch.notes import midi_to_freq, midi_to_note_name
+        
+        freq = midi_to_freq(midi)
+        name = midi_to_note_name(midi)
+        
+        # Build a custom single note exercise
+        ex = Exercise(
+            title=f"Match {name}",
+            instruction=f"Listen to the example, then match {name} as accurately and steadily as you can.",
+            type=ExerciseType.SINGLE_NOTE,
+            difficulty=self.profile.difficulty_enum,
+            events=[NoteEvent(start=0.0, duration=5.0, midi=midi, frequency=freq, name=name)],
+            duration=5.0,
+            pitch_range=(midi, midi)
+        )
+        self._load_exercise(ex)
 
     def _mode_changed(self):
         if not hasattr(self, "mode_combo"):
@@ -453,10 +565,6 @@ class SingingCoachWindow(QWidget):
         self._run_analysis(signal)
 
     def _run_analysis(self, signal: np.ndarray):
-        if (self.current_exercise.training_mode ==
-                TrainingMode.INTERVAL_IDENTIFY.value):
-            self.current_exercise.identified_interval = (
-                self.interval_answer.currentData())
         self._analysis_thread = QThread(self)
         worker = _AnalysisWorker(self.detector, signal, self.sr,
                                  self.current_exercise)
@@ -551,7 +659,6 @@ class SingingCoachWindow(QWidget):
         self.header.update_stats(
             self.learning.rank_for_xp(self.profile.xp),
             self.profile.rating, self.profile.streak)
-        self.difficulty_pill.setText(self.profile.difficulty_enum.value)
 
     # ── signal slots from audio / pitch threads ───────────────────────
 
@@ -567,11 +674,42 @@ class SingingCoachWindow(QWidget):
             cue = self.guidance.update(est.frequency, target, est.confidence)
             if cue is not None:
                 symbol = {"raise": "↑", "lower": "↓", "hold": "●"}[cue.direction]
-                self.guidance_label.setText(f"{symbol}  {cue.text}")
                 color = Color.SUCCESS if cue.in_tune else Color.INFO
-                self.guidance_label.setStyleSheet(
-                    f"color:{color}; font-size:{Font.H1}px; font-weight:800; "
-                    "background:transparent;")
+                self.monitor.set_guidance(f"{symbol}  {cue.text}", color)
+                
+        # ── Developer Overlay Updates ──
+        if hasattr(self, "dev_overlay") and self.dev_overlay.isVisible():
+            t_str = f"Time: {time.monotonic() - self._recording_t0:.2f}s" if self.mic.state == MicState.RECORDING else "Time: --"
+            raw_f = f"{est.frequency:.1f}" if est.frequency > 0 else "0.0"
+            conf = f"{est.confidence:.2f}"
+            rms = f"{est.rms:.3f}"
+            
+            note = "—"
+            err = "—"
+            if est.frequency > 0:
+                from singing_coach.pitch.notes import freq_to_note_name, freq_to_midi, cents_off_nearest
+                note = freq_to_note_name(est.frequency)
+                cents = cents_off_nearest(est.frequency)
+                err = f"{cents:+.1f}¢"
+                
+                # Check target deviation if recording
+                if self.mic.state == MicState.RECORDING and self.current_exercise:
+                    t = time.monotonic() - self._recording_t0
+                    target_midi = self.current_exercise.reference_midi_at(t)
+                    if not np.isnan(target_midi):
+                        midi = freq_to_midi(est.frequency)
+                        err = f"{(midi - target_midi) * 100.0:+.1f}¢ (Target)"
+            
+            debug_text = (
+                f"=== DEV MODE ===\n"
+                f"{t_str}\n"
+                f"Raw Freq: {raw_f} Hz\n"
+                f"Note:     {note}\n"
+                f"Error:    {err}\n"
+                f"Conf:     {conf}\n"
+                f"RMS:      {rms}"
+            )
+            self.dev_overlay.setText(debug_text)
 
     def _on_level(self, level: float):
         self.mic.set_level(level)

@@ -227,9 +227,15 @@ class MetricBar(QWidget):
         f.setPixelSize(Font.SMALL)
         f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
-        p.drawText(QRectF(0, 0, w, 18), Qt.AlignmentFlag.AlignLeft, self._name)
+        
+        name_width = w - 40
+        p.drawText(QRectF(0, 0, max(10, name_width), 18), 
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, 
+                   self._name)
+                   
         p.setPen(QColor(self._color))
-        p.drawText(QRectF(0, 0, w, 18), Qt.AlignmentFlag.AlignRight,
+        p.drawText(QRectF(w - 40, 0, 40, 18), 
+                   Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                    f"{int(round(self._value))}")
 
         # Track.

@@ -17,6 +17,9 @@ class TrainingMode(str, Enum):
     SEQUENCE = "sequence"
     SINGLE_NOTE = "single_note"
     SCALE = "scale"
+    MELODY_MIMIC = "melody_mimic"
+    SONG_PHRASE = "song_phrase"
+    SONG_PREP = "song_prep"
 
 
 class TimelineEventType(str, Enum):

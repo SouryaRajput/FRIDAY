@@ -391,6 +391,8 @@ RULES:
         "open", "launch", "close", "workspace", 
         "study", "simulate", "animate", "teach",
         "sing", "singing", "vocal", "vocals", "warm up", "warmup", "pitch",
+        "client", "clients", "prospect", "prospects", "lead", "leads",
+        "outreach", "follow up", "follow ups", "follow-up", "customers",
         "search", "news", "weather", 
         "server", "deploy", "dns", "database", "check",
         "go to", "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
@@ -422,6 +424,165 @@ RULES:
         "target": target,
         "action_type": action_type
     })
+
+# Persistent Client Hunter session for the voice process (keeps the active
+# shortlist in memory so "send #4" / "send top 5" work across turns).
+_CLIENT_HUNTER = None
+
+
+def _display_available() -> bool:
+    """Best-effort check for a usable GUI display so we never try to open a
+    window on a headless box (where it would crash)."""
+    import os
+    import sys
+    if os.environ.get("CLIENT_HUNTER_NO_UI"):
+        return False
+    if sys.platform == "darwin":
+        # macOS GUI sessions generally have a window server; honour an explicit
+        # offscreen override only.
+        return os.environ.get("QT_QPA_PLATFORM", "") != "offscreen"
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _launch_client_hunter_ui(workspace_path: str = None) -> bool:
+    """Open the desktop Client Hunter as a detached subprocess (keeps the Qt
+    event loop out of the voice process). Returns True on success."""
+    if not _display_available():
+        return False
+    try:
+        import os
+        import sys
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        cmd = [sys.executable, "-m", "client_hunter.ui.launch"]
+        if workspace_path:
+            cmd += ["--path", workspace_path]
+        subprocess.Popen(cmd, cwd=root,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return True
+    except Exception as exc:
+        print(f"[CLIENT HUNTER] UI launch failed, falling back to CLI: {exc}")
+        return False
+
+
+def _handle_client_hunter(text: str, target: str = ""):
+    """Route a client-hunting command to the ORION Client Hunter orchestrator."""
+    global _CLIENT_HUNTER
+    low = text.lower()
+    try:
+        if _CLIENT_HUNTER is None:
+            from client_hunter import ClientHunter
+            _CLIENT_HUNTER = ClientHunter()
+
+        # Follow-ups.
+        if "follow" in low:
+            items = _CLIENT_HUNTER.send_followups()
+            if not items:
+                speech_queue.put("No follow-ups are due right now. Everyone's "
+                                 "either too recent or already replied.")
+            else:
+                speech_queue.put(f"I've drafted {len(items)} follow-up"
+                                 f"{'s' if len(items)!=1 else ''} for you to review. "
+                                 f"They're cadence-gated, so no one gets spammed.")
+            return
+
+        # Approval of an existing shortlist.
+        if any(w in low for w in ("send", "skip", "approve")) and \
+                _CLIENT_HUNTER._campaign is not None:
+            result = _CLIENT_HUNTER.approve(text)
+            spoken = result.note
+            if result.sent:
+                spoken += f" {len(result.sent)} message(s) logged and ready for you to post."
+            if result.blocked:
+                spoken += f" {len(result.blocked)} were skipped to avoid double-messaging."
+            speech_queue.put(spoken)
+            return
+
+        # Default: run a fresh hunt. Find matching project directory if target is provided.
+        workspace_path = None
+        if target:
+            import os
+            import re
+            base_dir = "/Users/shirsh/Downloads/Programming/"
+            
+            # Helper to normalize names by removing spaces, dashes, and underscores
+            def normalize(name):
+                return re.sub(r'[\s\-_]+', '', name.lower())
+                
+            target_norm = normalize(target)
+            
+            if os.path.exists(base_dir):
+                # We will check subdirectories up to 2 levels deep
+                for root_item in os.listdir(base_dir):
+                    root_path = os.path.join(base_dir, root_item)
+                    if not os.path.isdir(root_path):
+                        continue
+                        
+                    if target_norm in normalize(root_item):
+                        workspace_path = root_path
+                        break
+                        
+                    # Check one level deeper (e.g. Programming/python/ProjectName)
+                    try:
+                        for sub_item in os.listdir(root_path):
+                            sub_path = os.path.join(root_path, sub_item)
+                            if os.path.isdir(sub_path) and target_norm in normalize(sub_item):
+                                workspace_path = sub_path
+                                break
+                        if workspace_path:
+                            break
+                    except Exception:
+                        pass
+                        
+            if not workspace_path:
+                speech_queue.put(f"I couldn't find a folder matching '{target}'. Falling back to your most recent VS Code workspace.")
+
+        # Prefer the premium desktop UI when a display is available — the user
+        # reviews, edits the project profile, and approves outreach visually.
+        if _launch_client_hunter_ui(workspace_path):
+            import os
+            where = (f"the {os.path.basename(workspace_path)} project"
+                     if workspace_path else "your active project")
+            speech_queue.put(f"Opening Client Hunter for {where}. Review the "
+                             "project profile, then start the search and approve "
+                             "outreach in the window.")
+            return
+
+        if workspace_path:
+            import os
+            speech_queue.put(f"On it — analysing the {os.path.basename(workspace_path)} project and searching for high-intent prospects. This may take a moment.")
+        else:
+            speech_queue.put("On it — analysing your active project and searching for "
+                             "high-intent prospects. This may take a moment.")
+
+        campaign = _CLIENT_HUNTER.find_clients(workspace_path=workspace_path)
+        
+        # Print results to the terminal for the user
+        print("\n" + "="*70)
+        print("🎯 CLIENT HUNTER: PROSPECT SHORTLIST")
+        print("="*70)
+        if not campaign.shortlist:
+            print("No high-intent prospects found in this run.")
+        for entry in campaign.shortlist:
+            p = entry.prospect
+            draft = entry.outreach.primary()
+            print(f"\n[{entry.rank}] {p.name or p.handle} ({p.platform})")
+            print(f"   Reason:   {p.intent.value.title()} intent - Score: {p.score:.0f}/100")
+            print(f"   Platform: {p.platform} / {p.profile_url}")
+            print(f"   Draft:    {draft.body.strip()}")
+            print("-" * 70)
+        print("\n👉 You can now approve or modify via voice command OR by typing here.")
+        print("   (e.g., 'send to the first two', 'approve all', or 'skip number 1')\n")
+
+        speech_queue.put(campaign.summary() +
+                         " I have printed the details on the terminal. "
+                         "You can approve via voice command or terminal text.")
+    except Exception as exc:
+        print(f"[CLIENT HUNTER ERROR] {exc}")
+        speech_queue.put("I hit a snag while hunting for clients. "
+                         "Check the Client Hunter logs.")
+
 
 def handle_intent(data):
     text = data["text"]
@@ -547,6 +708,10 @@ def handle_intent(data):
             speech_queue.put("I couldn't launch the Singing Coach.")
         # Put ORION to sleep so the mic is free for singing.
         sm.handoff_to_sleep = True
+        return
+
+    elif intent == "client_hunter":
+        _handle_client_hunter(text, target)
         return
 
     elif intent == "web_search":
