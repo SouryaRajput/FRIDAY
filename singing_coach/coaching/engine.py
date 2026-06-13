@@ -85,6 +85,25 @@ class CoachingEngine:
         tips.sort(key=lambda t: order.get(t.severity, 2))
         tips = tips[: self._max_tips]
 
+        # Guarantee a concrete corrective drill on any sub-perfect take, even
+        # when no specific issue fired — every attempt leaves the singer with
+        # something to practise.
+        if report.overall < 90 and not any(t.drills for t in tips):
+            fallback = self._fallback_drill(exercise, diag)
+            if fallback is not None:
+                if tips:
+                    tips[0].drills.append(fallback)
+                else:
+                    tips.append(CoachingTip(
+                        title="One thing to drill",
+                        what="You were close — a few cents off the centre.",
+                        why="Targeted reps lock the pitch into muscle memory.",
+                        how=["Play the reference.", "Hum it.",
+                             "Sing it, aiming dead-centre, a few times."],
+                        severity="info",
+                        drills=[fallback],
+                    ))
+
         headline = self._headline(report)
         summary = self._summary(report, diag, tips)
         return CoachingFeedback(headline=headline, summary=summary,
@@ -133,6 +152,42 @@ class CoachingEngine:
                 severity="warn",
             )]
         return []
+
+    def _fallback_drill(self, exercise: Exercise, diag: Diagnostics) -> Optional[Drill]:
+        """A sensible, specific drill when no rule produced one — built from the
+        singer's pitch bias toward the actual target note."""
+        if not exercise.events:
+            return None
+        # Anchor on the note the singer struggled with most, else the first.
+        target_midi = exercise.events[0].midi
+        if diag.worst_note and "midi" in diag.worst_note:
+            target_midi = int(diag.worst_note["midi"])
+        target_name = notes.midi_to_note_name(target_midi)
+        bias = diag.mean_signed_cents
+
+        if bias <= -20:   # consistently flat → approach from a semitone below
+            ex = self._gen.drill_for_notes(target_midi - 1, target_midi,
+                                           exercise.difficulty, repeats=3)
+            return Drill(
+                f"Approach drill: {notes.midi_to_note_name(target_midi - 1)} → "
+                f"{target_name}, 3×. Arrive exactly on {target_name}.", ex)
+        if bias >= 20:    # consistently sharp → approach from a semitone above
+            ex = self._gen.drill_for_notes(target_midi + 1, target_midi,
+                                           exercise.difficulty, repeats=3)
+            return Drill(
+                f"Approach drill: {notes.midi_to_note_name(target_midi + 1)} → "
+                f"{target_name}, 3×. Settle gently onto {target_name}.", ex)
+        # Otherwise: steady the note with a focused sustain.
+        from singing_coach.exercises.models import Exercise as _Ex, ExerciseType, NoteEvent
+        hold = _Ex(
+            type=ExerciseType.SINGLE_NOTE,
+            title=f"Hold {target_name}",
+            instruction=f"Hold {target_name} for 3 seconds, dead-centre and steady.",
+            events=[NoteEvent(midi=target_midi, start=0.0, duration=3.0)],
+            difficulty=exercise.difficulty, tolerance_cents=exercise.tolerance_cents,
+        )
+        hold.training_mode = "pitch_match"
+        return Drill(f"Hold {target_name} for 3 seconds, perfectly steady.", hold)
 
     # ── invalid / edge-case takes ────────────────────────────────────
 

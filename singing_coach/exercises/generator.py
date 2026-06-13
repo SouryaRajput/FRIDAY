@@ -201,6 +201,27 @@ class ExerciseGenerator:
             tags=["drill", "transition"],
         )
 
+    def custom_sequence_drill(self, notes_list: List[int],
+                              difficulty: Difficulty) -> Exercise:
+        """Dynamically generates a sequence drill (e.g. D#3 -> E3 -> F3)
+        based on a specific failure point."""
+        beat = 60.0 / _PROFILES[difficulty]["bpm"]
+        events, t = [], 0.0
+        for midi in notes_list:
+            events.append(NoteEvent(midi, t, beat))
+            t += beat
+        names = " → ".join(notes.midi_to_note_name(m) for m in notes_list)
+        return Exercise(
+            type=ExerciseType.MELODY,
+            title=f"Custom Drill: {names}",
+            instruction=f"Practice this specific sequence: {names}",
+            events=events, difficulty=difficulty,
+            tempo_bpm=_PROFILES[difficulty]["bpm"],
+            tolerance_cents=_PROFILES[difficulty]["tol"],
+            tags=["drill", "custom"],
+            training_mode=TrainingMode.SEQUENCE.value,
+        )
+
     # -- builders ---------------------------------------------------------
 
     def _single_note(self, difficulty: Difficulty) -> Exercise:

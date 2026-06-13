@@ -381,17 +381,18 @@ def listen():
                 .astype(np.float32) / 32768.0
             )
 
+            from Core.latency import tracker
+            tracker.mark_end_of_speech()
+
             # Await early STT to finish if it's still running
             early_txt = None
             if getattr(listen, "early_future", None):
                 try:
-                    early_txt = listen.early_future.result(timeout=1.0)
+                    early_txt = listen.early_future.result(timeout=3.0)
                 except Exception:
                     pass
             listen.early_future = None
 
-            from Core.latency import tracker
-            tracker.mark_end_of_speech()
             return audio_np, early_txt
 
         # -----------------------

@@ -14,7 +14,7 @@ from typing import Optional
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel
 from PyQt6.QtCore import Qt
 
-from singing_coach.theme import Color, Font, Space, score_color, score_label
+from singing_coach.theme import Color, Font, Space, Radius, score_color, score_label
 from singing_coach.ui.components import Card, ScoreCircle, MetricBar, heading, caption
 from singing_coach.scoring.scorer import ScoreReport
 
@@ -24,7 +24,7 @@ class ResultsCard(Card):
         super().__init__(parent, surface=Color.SURFACE)
         b = self.body()
 
-        b.addWidget(caption("YOUR RESULTS", Color.TEXT_FAINT, Font.SMALL, 2.0))
+        b.addWidget(caption("ATTEMPT SUMMARY", Color.TEXT_FAINT, Font.SMALL, 2.0))
 
         content = QHBoxLayout()
         content.setSpacing(Space.XL)
@@ -129,44 +129,31 @@ class ResultsCard(Card):
 
     def show_attempt(self, report: ScoreReport, attempt) -> None:
         self.show_report(report)
-        if attempt.valid and attempt.components:
+        if attempt.valid:
             while self._components_lay.count():
                 item = self._components_lay.takeAt(0)
                 if item.widget():
                     item.widget().deleteLater()
             
+            diag = report.diagnostics
+            metrics = [
+                ("PITCH", report.pitch, f"Avg error: {int(diag.mean_abs_cents)}¢"),
+                ("TIMING", report.rhythm, f"Offset: {diag.timing_offset:.2f}s"),
+                ("STABILITY", report.consistency, f"Spread: {int(diag.instability)}¢"),
+                ("TIME IN TUNE", diag.coverage * 100.0, f"{int(diag.coverage * 100)}% of notes hit"),
+            ]
+            
             row, col = 0, 0
-            for name, value in attempt.components.items():
+            for title, value, reason_text in metrics:
                 w = QWidget()
                 w.setStyleSheet(f"background: {Color.SURFACE_2}; border-radius: {Radius.MD}px; border: 1px solid {Color.BORDER};")
                 l = QVBoxLayout(w)
                 l.setContentsMargins(Space.MD, 10, Space.MD, 10)
                 l.setSpacing(0)
                 
-                # Map old scorer keys to requested UX names if possible
-                title = name.replace('_', ' ').title()
-                reason_text = "Analysis complete"
-                diag = report.diagnostics
-                
-                if title == "Pitch": 
-                    title = "Landing"
-                    if diag.worst_note: reason_text = f"Struggled on {diag.worst_note['name']}"
-                    else: reason_text = "Good landing"
-                elif title == "Absolute Pitch": 
-                    title = "Pitch Accuracy"
-                    reason_text = f"Avg error: {int(diag.mean_signed_cents)}¢"
-                elif title == "Pitch Stability": 
-                    title = "Vibrato / Stability"
-                    reason_text = f"Spread: {int(diag.instability)}¢"
-                elif title == "Timing": 
-                    title = "Reaction Time"
-                    reason_text = f"Offset: {diag.timing_offset:.2f}s"
-                elif title == "Consistency":
-                    reason_text = f"Held for {diag.coverage*100:.0f}%"
-                
                 v_lbl = QLabel(f"{value:.1f}")
                 v_lbl.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.H3}px; font-weight: 800; background: transparent; border: none;")
-                t_lbl = QLabel(title.upper())
+                t_lbl = QLabel(title)
                 t_lbl.setStyleSheet(f"color: {Color.TEXT_FAINT}; font-size: {Font.TINY}px; font-weight: 700; letter-spacing: 1px; background: transparent; border: none;")
                 
                 r_lbl = QLabel(reason_text)
@@ -178,6 +165,6 @@ class ResultsCard(Card):
                 l.addWidget(r_lbl)
                 self._components_lay.addWidget(w, row, col)
                 col += 1
-                if col > 3:
+                if col > 1:  # 2 columns per row
                     col = 0
                     row += 1

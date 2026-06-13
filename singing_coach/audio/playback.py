@@ -234,31 +234,113 @@ class ExamplePlayer(QObject):
 
     started = pyqtSignal()
     finished = pyqtSignal()
+    phase_changed = pyqtSignal(int)  # 0: Listen, 1: Hum Along, 2: Slide Into It, 3: Now You
+
+    DEFAULT_STYLE = "Human Vocal Ah"
 
     def __init__(self, parent: Optional[QObject] = None):
         super().__init__(parent)
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
+        self._style = self.DEFAULT_STYLE
 
     @staticmethod
     def available() -> bool:
         return _SD
 
+    @staticmethod
+    def styles() -> List[str]:
+        """Selectable reference-voice styles, best/most natural first."""
+        return list(CortesiaVoiceEngine.STYLES)
+
+    @property
+    def style(self) -> str:
+        return self._style
+
+    def set_style(self, style: str) -> None:
+        if style in CortesiaVoiceEngine.STYLES:
+            self._style = style
+
     @property
     def is_playing(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def play_exercise(self, exercise: Exercise, speak_name: bool = True) -> None:
+    def play_exercise(self, exercise: Exercise, speak_name: bool = True,
+                      style: Optional[str] = None) -> None:
         """Render and play the exercise. Any current playback is stopped first."""
         if not _SD:
             return
+        if style is not None:
+            self.set_style(style)
         self.stop()
         self._stop.clear()
         self._thread = threading.Thread(
-            target=self._run, args=(exercise, speak_name), daemon=True)
+            target=self._run, args=(exercise, speak_name, self._style), daemon=True)
         self._thread.start()
 
-    def _run(self, exercise: Exercise, speak_name: bool) -> None:
+    def play_sequence(self, exercise: Exercise, style: Optional[str] = None) -> None:
+        if not _SD:
+            return
+        if style is not None:
+            self.set_style(style)
+        self.stop()
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._run_sequence, args=(exercise, self._style), daemon=True)
+        self._thread.start()
+
+    def _wait_playback(self, delay_after: float = 0.0):
+        while sd.get_stream().active:
+            if self._stop.is_set():
+                sd.stop()
+                return
+            self._stop.wait(0.05)
+        if not self._stop.is_set() and delay_after > 0:
+            self._stop.wait(delay_after)
+
+    def _run_sequence(self, exercise: Exercise, style: str) -> None:
+        self.started.emit()
+        try:
+            # 1. Listen
+            self.phase_changed.emit(0)
+            wave = CortesiaVoiceEngine.generate_exercise(exercise, style=style, sr=SR)
+            sd.play(wave, SR)
+            self._wait_playback(0.5)
+            if self._stop.is_set(): return
+            
+            # 2. Hum Along
+            self.phase_changed.emit(1)
+            sd.play(wave, SR)
+            self._wait_playback(0.5)
+            if self._stop.is_set(): return
+            
+            # 3. Slide Into It
+            self.phase_changed.emit(2)
+            if exercise.type == ExerciseType.SINGLE_NOTE and len(exercise.events) > 0:
+                root_midi = exercise.events[0].midi
+                from singing_coach.exercises.models import Difficulty
+                slide_ex = Exercise(
+                    type=ExerciseType.MELODY, title="Slide", instruction="",
+                    events=[
+                        NoteEvent(root_midi - 2, 0.0, 0.5),
+                        NoteEvent(root_midi - 1, 0.5, 0.5),
+                        NoteEvent(root_midi, 1.0, 1.0)
+                    ],
+                    difficulty=Difficulty.BEGINNER, tempo_bpm=120, tolerance_cents=50, tags=[]
+                )
+                slide_wave = CortesiaVoiceEngine.generate_exercise(slide_ex, style=style, sr=SR)
+                sd.play(slide_wave, SR)
+                self._wait_playback(0.5)
+                if self._stop.is_set(): return
+            
+            # 4. Now You
+            self.phase_changed.emit(3)
+        except Exception as e:
+            print(f"Error in playback sequence: {e}")
+        finally:
+            self.finished.emit()
+
+    def _run(self, exercise: Exercise, speak_name: bool, style: str) -> None:
         self.started.emit()
         try:
             # Play a spoken intro if it's a single note
@@ -270,9 +352,9 @@ class ExamplePlayer(QObject):
 
             if self._stop.is_set():
                 return
-            
-            # Generate reference audio via Cortesia
-            wave = CortesiaVoiceEngine.generate_exercise(exercise, style="Pure Piano", sr=SR)
+
+            # Generate reference audio via Cortesia in the selected voice.
+            wave = CortesiaVoiceEngine.generate_exercise(exercise, style=style, sr=SR)
             sd.play(wave, SR)
             # Poll so stop() is responsive without blocking the whole tail.
             while sd.get_stream().active:

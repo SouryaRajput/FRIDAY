@@ -5,12 +5,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+from Core.ai import groq_client as client
+
 def classify_intent(text):
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
+    if not client:
         return {"intent": "general"}
-        
-    client = Groq(api_key=api_key)
         
     system_prompt = """
 You are an intent classification engine.
@@ -21,7 +20,7 @@ Categorize the user's speech into one of the following intents:
 4. "study_mode": STRICTLY use this if the user explicitly asks you to "simulate", "animate", or open the "study simulator" for a concept. Do NOT use this for general academic questions or if they just ask "explain X" - those should go to "general".
 5. "web_search": The user is asking about current events, news, live weather, real-time facts, or explicitly asking you to search the web or check the internet. Example: "what is the global news", "what's the weather in Tokyo", "who won the game yesterday".
 6. "dynamic_action": The user wants you to PERFORM a real-world technical task that requires executing commands, making API calls, changing system/cloud settings, managing servers, or doing something actionable beyond just answering a question. Examples: "add my IP to MongoDB Atlas", "restart my server", "deploy my app", "check my disk space", "update my DNS records".
-7. "agentic_task": Execution of specific, step-by-step physical actions on the web or system (e.g., navigating, clicking, copying data, interacting with UIs). Examples: "Go to render, copy my URL and paste it on Vercel", "Login to Github and star the repo".
+7. "agentic_task": Execution of specific, step-by-step physical actions on the web or system (e.g., navigating, clicking, copying data, interacting with UIs). Examples: "Go to render, copy my URL and paste it on Vercel", "Login to Github and star the repo", "Check my mail", "Read my latest emails on Gmail".
 8. "scheduled_task": Tasks involving scheduling, monitoring, recurring actions, or time-based triggers. Examples: "Monitor Bitcoin price", "Every morning at 10 AM summarize AI news", "Remind me to check email at 5 PM".
 9. "deep_research": Deep planning, comparisons, budgeting, or generating detailed research reports on any topic. Triggered when the user asks to "plan", "compare", "research", "budget", or "find the cheapest" options. Examples: "Plan a trip to Switzerland under 3 lakh rupees", "Compare iPhone 15 and 16 features", "Deep research the history of Rome".
 10. "jee_practice": The user explicitly asks to start a JEE practice session, practice MCQs, or open the JEE practice arena.

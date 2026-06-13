@@ -135,12 +135,15 @@ class SingingCoachWindow(QWidget):
         self.example_player = ExamplePlayer(self)
         self.example_player.started.connect(self._on_example_started)
         self.example_player.finished.connect(self._on_example_finished)
+        self.example_player.phase_changed.connect(self._on_example_phase_changed)
 
         # -- state --
         self.current_exercise: Optional[Exercise] = None
         self._recording_t0 = 0.0
         self._analysis_thread: Optional[QThread] = None
         self._last_attempt = None
+        self._last_report: Optional[ScoreReport] = None
+        self._smoothed_freq = 0.0
         self._auto_stop_timer = QTimer(self)
         self._auto_stop_timer.setSingleShot(True)
         self._auto_stop_timer.timeout.connect(self._stop_recording)
@@ -218,7 +221,8 @@ class SingingCoachWindow(QWidget):
             "border-radius: 8px;"
         )
         self.dev_overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.dev_overlay.setFixedSize(300, 200)
+        self.dev_overlay.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.dev_overlay.setFixedSize(280, 380)
         self.dev_overlay.hide()
         
     def resizeEvent(self, event):
@@ -339,13 +343,32 @@ class SingingCoachWindow(QWidget):
         self.example_btn.clicked.connect(self._on_hear_example)
         if not ExamplePlayer.available():
             self.example_btn.setEnabled(False)
-            
-        self.my_ref_btn = QPushButton("♡  My Reference")
-        self.my_ref_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.my_ref_btn.setStyleSheet(ghost_button_qss())
-        
+
+        # Voice picker (Change Voice) — choose the reference timbre. Defaults to
+        # a natural human "Ah"; never a system beep.
+        self.voice_combo = QComboBox()
+        self.voice_combo.addItems(ExamplePlayer.styles())
+        idx = self.voice_combo.findText(ExamplePlayer.DEFAULT_STYLE)
+        if idx >= 0:
+            self.voice_combo.setCurrentIndex(idx)
+        self.voice_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.voice_combo.setStyleSheet(f"""
+            QComboBox {{
+                background: {Color.SURFACE_2}; color: {Color.TEXT};
+                border: 1px solid {Color.BORDER}; border-radius: {Radius.MD}px;
+                padding: 8px 12px; font-size: {Font.SMALL}px; font-weight: 600;
+            }}
+            QComboBox:hover {{ border-color: {Color.rgba(Color.ACCENT, 0.5)}; }}
+            QComboBox QAbstractItemView {{
+                background: {Color.SURFACE_2}; color: {Color.TEXT};
+                selection-background-color: {Color.ACCENT};
+            }}
+        """)
+        self.voice_combo.setToolTip("Reference voice")
+        self.voice_combo.currentTextChanged.connect(self.example_player.set_style)
+
         ex_row.addWidget(self.example_btn)
-        ex_row.addWidget(self.my_ref_btn)
+        ex_row.addWidget(self.voice_combo)
         ex_row.addStretch()
         
         # Mic + state moved to horizontal right of buttons
@@ -450,7 +473,31 @@ class SingingCoachWindow(QWidget):
         self.guidance.tolerance_cents = min(15.0, exercise.tolerance_cents)
         self.monitor.set_guidance("Listen, then match the target", Color.TEXT_MUTED)
         self.results.show_placeholder()
+        self._show_goal(exercise)
         self._set_state(MicState.IDLE)
+
+    def _show_goal(self, exercise: Exercise) -> None:
+        """Populate the coaching panel with a pre-attempt goal so it is never
+        blank, even before the first note is sung."""
+        single = len(exercise.events) == 1
+        if single:
+            target = exercise.events[0].name
+            headline = f"Today's Goal: Match {target}"
+            intro = f"Land on {target} and hold it steady and in tune."
+            steps = [
+                "Tap ▶ Hear Example and listen to the target.",
+                f"Hum {target} quietly to find it in your voice.",
+                "Tap the mic, then sing and hold the note steadily.",
+            ]
+        else:
+            headline = f"Today's Goal: {exercise.title}"
+            intro = exercise.instruction or "Sing this phrase back as accurately as you can."
+            steps = [
+                "Tap ▶ Hear Example and listen to the whole phrase.",
+                "Picture the shape — where it rises and falls.",
+                "Tap the mic, then sing it back one note at a time.",
+            ]
+        self.coaching.show_goal(headline, intro, steps)
 
     def _next_exercise(self):
         mode = TrainingMode.PITCH_MATCH
@@ -468,20 +515,21 @@ class SingingCoachWindow(QWidget):
         
     def _generate_custom_note(self, midi: int):
         from singing_coach.exercises.models import Exercise, ExerciseType, NoteEvent
-        from singing_coach.pitch.notes import midi_to_freq, midi_to_note_name
-        
-        freq = midi_to_freq(midi)
+        from singing_coach.pitch.notes import midi_to_note_name
+
         name = midi_to_note_name(midi)
-        
-        # Build a custom single note exercise
+
+        # Build a custom single note exercise. NoteEvent derives frequency/name
+        # and Exercise derives duration/pitch_range from the events.
         ex = Exercise(
             title=f"Match {name}",
             instruction=f"Listen to the example, then match {name} as accurately and steadily as you can.",
             type=ExerciseType.SINGLE_NOTE,
             difficulty=self.profile.difficulty_enum,
-            events=[NoteEvent(start=0.0, duration=5.0, midi=midi, frequency=freq, name=name)],
-            duration=5.0,
-            pitch_range=(midi, midi)
+            events=[NoteEvent(midi=midi, start=0.0, duration=5.0)],
+            tolerance_cents=min(50.0, self.current_exercise.tolerance_cents)
+            if self.current_exercise else 50.0,
+            training_mode=TrainingMode.PITCH_MATCH.value,
         )
         self._load_exercise(ex)
 
@@ -535,13 +583,26 @@ class SingingCoachWindow(QWidget):
             self.example_player.stop()
             return
         if self.current_exercise is not None:
-            self.example_player.play_exercise(self.current_exercise)
+            self.example_player.play_sequence(
+                self.current_exercise, style=self.voice_combo.currentText())
 
     def _on_example_started(self):
-        self.example_btn.setText("■  Stop example")
+        self.example_btn.setText("■  Stop")
+
+    def _on_example_phase_changed(self, phase: int):
+        if phase == 0:
+            self.state_label.setText("Listen...")
+        elif phase == 1:
+            self.state_label.setText("Hmmmm… Hum with the voice.")
+        elif phase == 2:
+            self.state_label.setText("Try gliding upward.")
+        elif phase == 3:
+            self.state_label.setText("Your turn.")
+            # Automatically start recording after the final phase
+            QTimer.singleShot(800, self._start_count_in)
 
     def _on_example_finished(self):
-        self.example_btn.setText("▶  Hear example")
+        self.example_btn.setText("▶  Hear Example")
 
 
     def _begin_recording(self):
@@ -583,6 +644,7 @@ class SingingCoachWindow(QWidget):
         self._set_state(MicState.FEEDBACK)
         self.state_label.setText("Tap to sing again")
         self._last_attempt = attempt
+        self._last_report = report
         self.results.show_attempt(report, attempt)
 
         feedback = self.coach.coach(report, self.current_exercise, attempt)
@@ -664,55 +726,104 @@ class SingingCoachWindow(QWidget):
 
     def _on_frame(self, frame: np.ndarray):
         # Forward to the live-pitch worker thread (thread-safe enqueue).
-        self.pitch_worker.enqueue(frame)
+        try:
+            self.pitch_worker.enqueue(frame)
+        except Exception as exc:
+            self._log_nonfatal("on_frame", exc)
 
     def _on_estimate(self, est):
-        if self.mic.state == MicState.RECORDING:
+        try:
+            self._handle_estimate(est)
+        except Exception as exc:   # a live-frame slot must never abort the app
+            self._log_nonfatal("on_estimate", exc)
+
+    def _handle_estimate(self, est):
+        if est is None:
+            return
+        if self.mic.state == MicState.RECORDING and self.current_exercise is not None:
             t = time.monotonic() - self._recording_t0
             self.monitor.push(t, est.frequency, est.confidence)
             target = self.current_exercise.reference_midi_at(t)
             cue = self.guidance.update(est.frequency, target, est.confidence)
             if cue is not None:
-                symbol = {"raise": "↑", "lower": "↓", "hold": "●"}[cue.direction]
+                symbol = {"raise": "↑", "lower": "↓", "hold": "●"}.get(
+                    cue.direction, "●")
                 color = Color.SUCCESS if cue.in_tune else Color.INFO
                 self.monitor.set_guidance(f"{symbol}  {cue.text}", color)
-                
+
+        # Smooth the frequency (EMA) for the dev readout.
+        if est.frequency > 0:
+            if self._smoothed_freq <= 0:
+                self._smoothed_freq = est.frequency
+            else:
+                self._smoothed_freq = 0.8 * self._smoothed_freq + 0.2 * est.frequency
+
         # ── Developer Overlay Updates ──
         if hasattr(self, "dev_overlay") and self.dev_overlay.isVisible():
-            t_str = f"Time: {time.monotonic() - self._recording_t0:.2f}s" if self.mic.state == MicState.RECORDING else "Time: --"
-            raw_f = f"{est.frequency:.1f}" if est.frequency > 0 else "0.0"
-            conf = f"{est.confidence:.2f}"
-            rms = f"{est.rms:.3f}"
-            
-            note = "—"
-            err = "—"
-            if est.frequency > 0:
-                from singing_coach.pitch.notes import freq_to_note_name, freq_to_midi, cents_off_nearest
-                note = freq_to_note_name(est.frequency)
-                cents = cents_off_nearest(est.frequency)
-                err = f"{cents:+.1f}¢"
-                
-                # Check target deviation if recording
-                if self.mic.state == MicState.RECORDING and self.current_exercise:
-                    t = time.monotonic() - self._recording_t0
-                    target_midi = self.current_exercise.reference_midi_at(t)
-                    if not np.isnan(target_midi):
-                        midi = freq_to_midi(est.frequency)
-                        err = f"{(midi - target_midi) * 100.0:+.1f}¢ (Target)"
-            
-            debug_text = (
-                f"=== DEV MODE ===\n"
-                f"{t_str}\n"
-                f"Raw Freq: {raw_f} Hz\n"
-                f"Note:     {note}\n"
-                f"Error:    {err}\n"
-                f"Conf:     {conf}\n"
-                f"RMS:      {rms}"
-            )
-            self.dev_overlay.setText(debug_text)
+            self._update_dev_overlay(est)
+
+    def _update_dev_overlay(self, est) -> None:
+        from singing_coach.pitch.notes import (
+            freq_to_note_name, freq_to_midi, cents_off_nearest, midi_to_freq,
+        )
+        recording = self.mic.state == MicState.RECORDING
+        t = time.monotonic() - self._recording_t0
+        t_str = f"{t:.2f}s" if recording else "--"
+        raw_f = f"{est.frequency:7.1f}" if est.frequency > 0 else "    0.0"
+        smooth_f = f"{self._smoothed_freq:7.1f}" if self._smoothed_freq > 0 else "    0.0"
+        note = freq_to_note_name(est.frequency) if est.frequency > 0 else "—"
+
+        # Target freq + cent error vs the target at this instant.
+        tgt_f, err = "   --", "   --"
+        if recording and self.current_exercise is not None:
+            target_midi = self.current_exercise.reference_midi_at(t)
+            if not np.isnan(target_midi):
+                tgt_f = f"{midi_to_freq(target_midi):7.1f}"
+                if est.frequency > 0:
+                    midi = freq_to_midi(est.frequency)
+                    err = f"{(midi - target_midi) * 100.0:+7.1f}"
+        elif est.frequency > 0:
+            err = f"{cents_off_nearest(est.frequency):+7.1f}"
+
+        latency = getattr(self.pitch_worker, "last_latency_ms", 0.0)
+        lines = [
+            "═══ DEV MODE ═══",
+            f"engine   : {self.detector.name}",
+            f"time     : {t_str}",
+            f"raw  Hz  : {raw_f}",
+            f"smooth Hz: {smooth_f}",
+            f"target Hz: {tgt_f}",
+            f"note     : {note}",
+            f"cent err : {err}",
+            f"confidence: {est.confidence:.2f}",
+            f"audio RMS: {est.rms:.4f}",
+            f"latency  : {latency:5.1f} ms",
+        ]
+        if self._last_report is not None and self._last_report.valid:
+            r = self._last_report
+            lines += [
+                "── scoring ──",
+                f"pitch    : {r.pitch:5.1f}",
+                f"rhythm   : {r.rhythm:5.1f}",
+                f"consist. : {r.consistency:5.1f}",
+                f"overall  : {r.overall:5.1f}",
+                f"octave   : {r.diagnostics.octave_offset:+d}",
+            ]
+        self.dev_overlay.setText("\n".join(lines))
 
     def _on_level(self, level: float):
-        self.mic.set_level(level)
+        try:
+            self.mic.set_level(level)
+        except Exception as exc:
+            self._log_nonfatal("on_level", exc)
+
+    @staticmethod
+    def _log_nonfatal(where: str, exc: Exception) -> None:
+        """Swallow and record an error from a high-frequency slot so a single
+        bad frame can never abort the recording or the app."""
+        import logging
+        logging.getLogger("singing_coach").warning(
+            "non-fatal error in %s: %s", where, exc, exc_info=False)
 
     def _on_audio_error(self, message: str):
         self._set_state(MicState.IDLE)
@@ -742,10 +853,14 @@ class SingingCoachWindow(QWidget):
         self.pages.setCurrentIndex(index)
 
     def _start_plan_mode(self, mode_value: str):
-        mode = TrainingMode(mode_value)
-        index = self.mode_combo.findData(mode.value)
-        if index >= 0:
-            self.mode_combo.setCurrentIndex(index)
+        """Load an exercise for the chosen training mode and jump to the
+        training page. Driven by the home cards, the daily plan and Range Lab."""
+        try:
+            mode = TrainingMode(mode_value)
+        except ValueError:
+            mode = TrainingMode.PITCH_MATCH
+        self._load_exercise(
+            self.generator.generate_mode(self.profile.difficulty_enum, mode))
         self.pages.setCurrentIndex(1)
 
     def _refresh_v2_views(self, regenerate_plan: bool = False):

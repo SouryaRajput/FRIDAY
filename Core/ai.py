@@ -18,6 +18,15 @@ if not GROQ_API_KEY:
     print("⚠️ WARNING: GROQ_API_KEY is not set in .env")
 
 import httpx
+import socket
+
+# Force IPv4 to prevent 5-second macOS IPv6 DNS timeouts
+old_getaddrinfo = socket.getaddrinfo
+def new_getaddrinfo(*args, **kwargs):
+    responses = old_getaddrinfo(*args, **kwargs)
+    return [r for r in responses if r[0] == socket.AF_INET]
+socket.getaddrinfo = new_getaddrinfo
+
 # Use Groq client for absolute lowest latency with ultra-long keepalive
 http_client = httpx.Client(limits=httpx.Limits(keepalive_expiry=3600.0, max_keepalive_connections=10))
 groq_client = Groq(api_key=GROQ_API_KEY, http_client=http_client) if GROQ_API_KEY else None

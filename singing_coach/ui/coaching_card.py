@@ -137,6 +137,27 @@ class CoachingCard(Card):
         self._scroll.setWidget(self._tips_host)
         b.addWidget(self._scroll, stretch=1)
 
+    def show_goal(self, headline: str, intro: str, steps: list[str]):
+        """Pre-attempt 'Today's Goal' state so the panel is never blank.
+
+        Shown the moment an exercise loads, before the singer has sung a note —
+        it tells a beginner exactly what to do and in what order.
+        """
+        self._headline.setText(headline)
+        self._summary.setText(intro)
+        self._praise.hide()
+        self._clear_tips()
+        goal_tip = CoachingTip(
+            title="How to nail this",
+            what=intro,
+            why="A moment of listening and humming first makes your voice land "
+                "on the note instead of searching for it.",
+            how=steps,
+            severity="info",
+        )
+        w = TipWidget(goal_tip)
+        self._tips_layout.insertWidget(self._tips_layout.count() - 1, w)
+
     def show_feedback(self, feedback: CoachingFeedback):
         self._headline.setText(feedback.headline)
         self._summary.setText(feedback.summary)

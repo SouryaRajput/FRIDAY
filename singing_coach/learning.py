@@ -21,7 +21,14 @@ SKILL_FOR_MODE = {
     TrainingMode.SEQUENCE: "phrase_memory",
     TrainingMode.SCALE: "rhythm",
     TrainingMode.RANGE_TEST: "range_awareness",
+    TrainingMode.MELODY_MIMIC: "phrase_memory",
+    TrainingMode.SONG_PREP: "phrase_memory",
+    TrainingMode.SONG_PHRASE: "phrase_memory",
 }
+
+# Any mode not explicitly mapped still trains a sensible default skill rather
+# than crashing progress recording.
+DEFAULT_SKILL = "pitch_targeting"
 
 CORE_SKILLS = (
     "pitch_targeting", "interval_singing", "interval_recognition", "rhythm",
@@ -56,7 +63,7 @@ class AdaptiveLearningEngine:
         states = {state.skill_key: state for state in existing}
         for key in CORE_SKILLS:
             states.setdefault(key, SkillState(key))
-        primary = SKILL_FOR_MODE[result.mode]
+        primary = SKILL_FOR_MODE.get(result.mode, DEFAULT_SKILL)
         evidence = {primary: result.overall}
         if "timing" in result.components or "rhythm" in result.components:
             evidence["rhythm"] = result.components.get(

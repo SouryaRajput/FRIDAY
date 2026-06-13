@@ -195,6 +195,7 @@ class PitchWorker(QObject):
         self._sr = sample_rate
         self._queue: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=8)
         self._running = False
+        self.last_latency_ms = 0.0   # most recent detect_frame cost (dev mode)
 
     def enqueue(self, frame: np.ndarray):
         """Called from the audio thread; drops frames if we fall behind so the
@@ -217,7 +218,10 @@ class PitchWorker(QObject):
             except queue.Empty:
                 continue
             try:
+                import time as _time
+                _t0 = _time.perf_counter()
                 est = self._detector.detect_frame(frame, self._sr)
+                self.last_latency_ms = (_time.perf_counter() - _t0) * 1000.0
             except Exception:
                 continue
             self.estimate_ready.emit(est)

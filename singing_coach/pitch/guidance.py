@@ -41,36 +41,43 @@ class PitchGuidanceEngine:
         error = (notes.freq_to_midi(frequency) - target_midi) * 100.0
         self._errors.append(error)
         stable_error = float(np.median(self._errors))
-        candidate = guidance_for_error(stable_error, self.tolerance_cents)
+        candidate = guidance_for_error(stable_error, target_midi, self.tolerance_cents)
         if self._last and candidate.direction != self._last.direction:
             if abs(stable_error) < self.tolerance_cents + self.switch_margin:
-                candidate = guidance_for_error(stable_error,
+                candidate = guidance_for_error(stable_error, target_midi,
                                                self.tolerance_cents +
                                                self.switch_margin)
         self._last = candidate
         return candidate
 
 
-def guidance_for_error(error_cents: float,
+def guidance_for_error(error_cents: float, target_midi: Optional[float] = None,
                        tolerance_cents: float = 15.0) -> PitchGuidance:
     magnitude = abs(error_cents)
     if magnitude <= tolerance_cents:
         return PitchGuidance("Perfect. Hold.", "hold", 0, error_cents, True)
+    
     direction = "lower" if error_cents > 0 else "raise"
-    arrow = "Lower" if direction == "lower" else "Raise"
     semitones = max(0, int(round(magnitude / 100.0)))
-    if magnitude < 65:
-        text = f"{arrow} pitch slightly"
-    elif magnitude < 150:
-        text = f"{arrow} pitch 1 semitone"
-        semitones = 1
-    elif magnitude < 250:
-        text = f"{arrow} pitch 2 semitones"
-        semitones = 2
-    elif magnitude >= 900:
-        octaves = max(1, int(round(magnitude / 1200.0)))
-        text = f"{arrow} pitch {octaves} octave" + ("s" if octaves > 1 else "")
-        semitones = octaves * 12
+    target_name = notes.midi_to_note_name(target_midi) if target_midi and not np.isnan(target_midi) else "the target"
+    
+    if direction == "raise":
+        if magnitude < 65:
+            text = f"You are slightly below {target_name}. Try: Relax your jaw. Let the note float up."
+        elif magnitude < 150:
+            text = f"You are about a semitone flat. Try: Smile slightly to brighten the pitch."
+        elif magnitude >= 900:
+            text = f"You are singing an octave low. Try: 'Sigh' down from a high pitch to find your upper register."
+        else:
+            text = f"You stayed {int(magnitude)}¢ below {target_name}. Try: Relax your throat. Say 'Really?'. Let your voice naturally rise."
     else:
-        text = f"{arrow} pitch {semitones} semitones"
+        if magnitude < 65:
+            text = f"You are slightly above {target_name}. Try: Release tension in your neck. Think 'heavy' on the note."
+        elif magnitude < 150:
+            text = f"You are about a semitone sharp. Try: Drop your jaw. Don't push too hard."
+        elif magnitude >= 900:
+            text = f"You are singing an octave high. Try: Speak the word 'Hey' comfortably, then sustain it."
+        else:
+            text = f"You stayed {int(magnitude)}¢ above {target_name}. Try: Reduce the volume slightly and relax."
+
     return PitchGuidance(text, direction, semitones, error_cents, False)

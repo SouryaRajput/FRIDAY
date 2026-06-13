@@ -8,7 +8,9 @@ Usage:
     python -m singing_coach.launch
 """
 
+import logging
 import sys
+import traceback
 from pathlib import Path
 
 # Ensure the project root is importable when run directly.
@@ -22,7 +24,31 @@ from PyQt6.QtGui import QFont
 from singing_coach.ui import SingingCoachWindow
 
 
+def _install_safety_net():
+    """Keep the app alive on otherwise-fatal errors.
+
+    By default an unhandled Python exception raised inside a Qt slot aborts the
+    whole process. We log it instead so a single bad frame, device hiccup or UI
+    glitch can never crash an active singing session.
+    """
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    log = logging.getLogger("singing_coach")
+
+    def _hook(exc_type, exc_value, exc_tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc_value, exc_tb)
+            return
+        log.error("Unhandled exception (recovered):\n%s",
+                  "".join(traceback.format_exception(exc_type, exc_value, exc_tb)))
+
+    sys.excepthook = _hook
+
+
 def main():
+    _install_safety_net()
     app = QApplication(sys.argv)
     app.setApplicationName("ORION Singing Coach")
     app.setOrganizationName("ORION")

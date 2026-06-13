@@ -1,0 +1,12 @@
+[
+  {
+    "role": "user",
+    "content": "how's your day going?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "It's been pretty chill... I've been running in the background, just waiting for you to come online and chat. I didn't have to deal with any major issues, so that's a plus!",
+    "topic": "general"
+  }
+]

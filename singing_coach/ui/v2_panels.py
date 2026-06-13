@@ -28,79 +28,110 @@ def _body_panel(title: str, subtitle: str) -> tuple[QWidget, QVBoxLayout]:
     return page, root
 
 
+# Friendly labels + rough time estimates per training mode (for the home cards).
+_MODE_META = {
+    TrainingMode.PITCH_MATCH.value:      ("Pitch Match", "Lock onto a single note", 2),
+    TrainingMode.SUSTAIN.value:          ("Breath & Sustain", "Hold a steady tone", 3),
+    TrainingMode.INTERVAL_REPEAT.value:  ("Interval Training", "Leap cleanly between notes", 3),
+    TrainingMode.INTERVAL_IDENTIFY.value:("Ear Training", "Hear and name intervals", 3),
+    TrainingMode.SCALE.value:            ("Scales", "Even steps, one per beat", 3),
+    TrainingMode.SEQUENCE.value:         ("Call & Response", "Repeat a short phrase", 4),
+    TrainingMode.MELODY_MIMIC.value:     ("Melody Mimic", "Match a melody's shape", 5),
+    TrainingMode.SONG_PREP.value:        ("Song Prep", "3–8 note song phrases", 5),
+    TrainingMode.SONG_PHRASE.value:      ("Song Practice", "Sing a real song phrase", 5),
+    TrainingMode.RANGE_TEST.value:       ("Range Check", "Find your comfortable range", 4),
+    TrainingMode.SINGLE_NOTE.value:      ("Single Note", "Match one note", 2),
+}
+
+
+def _mode_meta(mode_value: str):
+    return _MODE_META.get(mode_value, (mode_value.replace("_", " ").title(),
+                                       "Practice", 3))
+
+
 class HomePanel(QWidget):
     def __init__(self, on_start: Callable[[str], None], parent=None):
         super().__init__(parent)
         self._on_start = on_start
-        
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(Space.LG)
-        
-        # Today's Goal
+
+        # Today's Goal banner (filled in from the real plan).
         goal_card = Card(surface=Color.SURFACE)
         goal_layout = QVBoxLayout()
-        goal_layout.addWidget(heading("Today's Goal", Font.H2))
-        goal_layout.addWidget(caption("15 Minutes | Progress: 40%", Color.TEXT_MUTED, Font.BODY))
+        goal_layout.addWidget(heading("Today's Plan", Font.H2))
+        self._goal_caption = caption("Building your plan…", Color.TEXT_MUTED, Font.BODY)
+        goal_layout.addWidget(self._goal_caption)
         goal_card.body().addLayout(goal_layout)
         layout.addWidget(goal_card)
-        
-        # Training Sections Container
+
+        # Adaptive plan cards.
         self._cards = QVBoxLayout()
         self._cards.setSpacing(Space.MD)
         layout.addLayout(self._cards)
+
+        # Always-available quick practice (so every mode is reachable).
+        quick = Card(surface=Color.SURFACE)
+        qbody = quick.body()
+        qbody.addWidget(heading("Quick Practice", Font.H3))
+        qrow = QHBoxLayout()
+        for label, mode in (("🎯 Pitch Match", TrainingMode.PITCH_MATCH.value),
+                            ("🎼 Melody Mimic", TrainingMode.MELODY_MIMIC.value),
+                            ("🎤 Song Prep", TrainingMode.SONG_PREP.value),
+                            ("📈 Range Check", TrainingMode.RANGE_TEST.value)):
+            b = QPushButton(label)
+            b.setStyleSheet(ghost_button_qss())
+            b.clicked.connect(lambda checked=False, m=mode: self._on_start(m))
+            qrow.addWidget(b)
+        qbody.addLayout(qrow)
+        layout.addWidget(quick)
+
         layout.addStretch()
+
+    def _make_card(self, badge: str, title: str, subtitle: str, detail: str,
+                   mode: str, btn_text: str) -> Card:
+        card = Card(surface=Color.SURFACE)
+        row = QHBoxLayout()
+        texts = QVBoxLayout()
+        texts.addWidget(caption(badge, Color.ACCENT_BRIGHT, Font.SMALL, 1.5))
+        texts.addWidget(heading(title, Font.H3))
+        texts.addWidget(caption(subtitle, Color.TEXT, Font.BODY))
+        texts.addWidget(caption(detail, Color.TEXT_FAINT, Font.SMALL))
+        row.addLayout(texts, stretch=1)
+        button = QPushButton(btn_text)
+        button.setStyleSheet(ghost_button_qss())
+        button.clicked.connect(lambda checked=False, m=mode: self._on_start(m))
+        row.addWidget(button, alignment=Qt.AlignmentFlag.AlignVCenter)
+        card.body().addLayout(row)
+        return card
 
     def set_plan(self, plan: TrainingPlan) -> None:
         while self._cards.count():
             item = self._cards.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-                
-        def create_card(title: str, subtitle: str, detail: str, mode: str, btn_text: str):
-            card = Card(surface=Color.SURFACE)
-            body = card.body()
-            row = QHBoxLayout()
-            
-            texts = QVBoxLayout()
-            texts.addWidget(heading(title, Font.H3))
-            texts.addWidget(caption(subtitle, Color.TEXT, Font.BODY))
-            texts.addWidget(caption(detail, Color.TEXT_FAINT, Font.SMALL))
-            row.addLayout(texts, stretch=1)
-            
-            button = QPushButton(btn_text)
-            button.setStyleSheet(ghost_button_qss())
-            button.clicked.connect(lambda checked=False, m=mode: self._on_start(m))
-            row.addWidget(button)
-            
-            body.addLayout(row)
-            return card
 
-        # Primary Training: Melody Mimic
-        self._cards.addWidget(create_card(
-            "Continue Training", "Melody Mimic", "Difficulty: Easy • Estimated: 3 min", 
-            TrainingMode.MELODY_MIMIC.value, "Continue"
-        ))
+        items = list(plan.items) if plan and plan.items else []
+        total_min = sum(_mode_meta(it.mode.value)[2] for it in items)
+        done = sum(1 for it in items if it.completed)
+        if items:
+            self._goal_caption.setText(
+                f"{len(items)} focused exercises • ~{total_min} min • "
+                f"{done}/{len(items)} done")
+        else:
+            self._goal_caption.setText("Complete an exercise to generate your plan.")
 
-        # Song Practice
-        self._cards.addWidget(create_card(
-            "Song Practice", "Perfect", "Phrase 3 of 18 • Progress: 18%", 
-            TrainingMode.SONG_PHRASE.value, "Resume"
-        ))
-
-        # Weakness Focus (Mocked for now, normally populated from plan)
-        self._cards.addWidget(create_card(
-            "Weakness Focus", "Pitch Matching", "D3 → E3", 
-            TrainingMode.INTERVAL_REPEAT.value, "Practice"
-        ))
-        
-        # Achievements snippet
-        ach_card = Card(surface=Color.SURFACE)
-        ach_layout = QVBoxLayout()
-        ach_layout.addWidget(heading("Recent Achievements", Font.H3))
-        ach_layout.addWidget(caption("🎯 Pitch Sniper (2 days ago)", Color.USER_GOOD, Font.BODY))
-        ach_card.body().addLayout(ach_layout)
-        self._cards.addWidget(ach_card)
+        badges = ["WEAKNESS FOCUS", "CONSOLIDATE", "NEW CHALLENGE"]
+        for i, it in enumerate(items):
+            title, blurb, mins = _mode_meta(it.mode.value)
+            badge = badges[i] if i < len(badges) else "PRACTICE"
+            skill = it.target_skill.replace("_", " ").title()
+            self._cards.addWidget(self._make_card(
+                badge, title, it.purpose,
+                f"{skill} • ~{mins} min",
+                it.mode.value, "Start" if not it.completed else "Redo"))
 
 
 class ProgressPanel(QWidget):

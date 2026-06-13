@@ -697,18 +697,28 @@ def handle_intent(data):
         return
 
     elif intent == "singing_coach":
-        speech_queue.put("Opening the Singing Coach. Let's warm up your voice!")
-        import subprocess
-        import os
-        workspace_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        try:
-            subprocess.Popen(["python3", "-m", "singing_coach.launch"], cwd=workspace_dir)
-        except Exception as e:
-            print(f"Failed to launch Singing Coach: {e}")
-            speech_queue.put("I couldn't launch the Singing Coach.")
-        # Put ORION to sleep so the mic is free for singing.
-        sm.handoff_to_sleep = True
-        return
+        text_lower = text.lower()
+        open_keywords = ["open", "start", "launch", "app", "ui"]
+        is_launch = any(k in text_lower for k in open_keywords)
+        
+        if is_launch or text_lower.strip() in ["practice singing", "singing coach", "vocal warmup"]:
+            speech_queue.put("Opening the Singing Coach. Let's warm up your voice!")
+            import subprocess
+            import os
+            workspace_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            try:
+                subprocess.Popen(["python3", "-m", "singing_coach.launch"], cwd=workspace_dir)
+            except Exception as e:
+                print(f"Failed to launch Singing Coach: {e}")
+                speech_queue.put("I couldn't launch the Singing Coach.")
+            # Put ORION to sleep so the mic is free for singing.
+            sm.handoff_to_sleep = True
+            return
+        
+        # If it's not a launch command, the user is asking a vocal coaching question.
+        # Prepend a persona so the general AI handles it expertly.
+        text = "Act as an expert Vocal Coach. " + text
+        # Fall through to the general LLM delegate at the end of the function
 
     elif intent == "client_hunter":
         _handle_client_hunter(text, target)

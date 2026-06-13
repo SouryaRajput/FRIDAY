@@ -78,6 +78,7 @@ def audio_player():
                     stderr=subprocess.DEVNULL
                 )
 
+                has_data = False
                 while True:
                     if sm.interrupt_flag:
                         break
@@ -85,6 +86,7 @@ def audio_player():
                     if chunk is None:  # EOF
                         break
                     try:
+                        has_data = True
                         process.stdin.write(chunk)
                         process.stdin.flush()
                         from Core.latency import tracker
@@ -96,6 +98,9 @@ def audio_player():
                     process.stdin.close()
                 except Exception:
                     pass
+
+                if not has_data:
+                    process.terminate()
 
                 while process.poll() is None:
                     if sm.interrupt_flag:

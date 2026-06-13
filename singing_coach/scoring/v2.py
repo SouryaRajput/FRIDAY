@@ -92,6 +92,15 @@ class ModeScorer:
             components = base.as_dict()
             overall = base.overall
 
+        # Apply severe penalty if the user is singing in the wrong octave.
+        # This overrides high scores from purely stability-based modes.
+        if base.diagnostics.octave_offset != 0:
+            overall = min(overall, 15.0)
+            if "pitch" in components:
+                components["pitch"] = 0.0
+            if "absolute_pitch" in components:
+                components["absolute_pitch"] = 0.0
+
         signal_quality = min(
             1.0, track.mean_rms / max(track.noise_floor * 8.0, 0.01))
         clipping_quality = 1.0 - min(1.0, track.clipping_rate * 20.0)
