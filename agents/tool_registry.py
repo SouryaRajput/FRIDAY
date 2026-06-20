@@ -271,6 +271,56 @@ def _python_interpreter(code: str) -> str:
     else:
         return f"Execution failed.\nError:\n{result['error']}\nOutput:\n{result['output']}"
 
+
+def _verify_screen(expect: str) -> str:
+    """Ground-truth check: capture the screen, read it with OCR + a vision model,
+    and judge whether the stated expectation is actually true on screen.
+
+    Returns a string beginning with 'VERIFIED' or 'NOT VERIFIED' so callers (and
+    the agent) can branch on the outcome. This is the agent's eyes — it confirms
+    an action had the intended effect instead of assuming success.
+    """
+    if not expect or not str(expect).strip():
+        return "NOT VERIFIED: no expectation was provided to check."
+    try:
+        from Core.screen_capture import capture_screen
+        from Core.vision import extract_text, analyze_screen_with_llm
+        path = capture_screen()
+        ocr_text = extract_text(path)
+        # Vision gives a holistic read; OCR gives exact on-screen strings. Together
+        # they are far more reliable than either alone.
+        try:
+            vision = analyze_screen_with_llm(
+                path,
+                prompt=("Describe concisely what is currently shown on this screen, "
+                        "including any dialogs, errors, page titles or key UI state."))
+        except Exception:
+            vision = ""
+        verdict = _llm_analyze(
+            prompt=(
+                "You are a strict verification judge for an autonomous agent. "
+                "Decide whether the EXPECTATION is actually satisfied by the current "
+                "screen, using the OCR text and the vision description as evidence. "
+                "Reply with a single line that STARTS with exactly 'VERIFIED' if it "
+                "is clearly satisfied, or 'NOT VERIFIED' if it is not (or is "
+                "ambiguous), followed by a short reason citing the evidence.\n\n"
+                f"EXPECTATION: {expect}"),
+            data=f"OCR TEXT:\n{ocr_text[:2500]}\n\nVISION DESCRIPTION:\n{vision[:600]}",
+        )
+        verdict = (verdict or "").strip()
+        if not verdict:
+            return "NOT VERIFIED: verification model returned no answer."
+        # Normalise so the prefix contract always holds.
+        upper = verdict.upper()
+        if upper.startswith("VERIFIED"):
+            return "VERIFIED: " + verdict.split(":", 1)[-1].strip() if ":" in verdict else verdict
+        if upper.startswith("NOT VERIFIED"):
+            return verdict
+        # Model didn't follow the format — be conservative.
+        return "NOT VERIFIED: " + verdict
+    except Exception as e:
+        return f"NOT VERIFIED: verification could not run ({e})."
+
 # =============================================================
 # REGISTER ALL TOOLS
 # =============================================================
@@ -337,6 +387,9 @@ def register_all_tools():
 
         Tool("python_interpreter", "Write and execute dynamic Python code locally to solve complex, undefined tasks. Use this for math, data conversion, advanced file extraction (like parsing PDFs), or anything that requires custom logic not available in standard tools. The code runs in the active workspace. Ensure you print the final result so you can observe it.",
              {"code": "The raw Python code string to execute"}, _python_interpreter, is_safe=False, category="system"),
+
+        Tool("verify_screen", "Confirm that an action actually worked by looking at the screen with OCR + vision. Pass what you expect to be true now (e.g. 'the Render dashboard is open and shows a service named orion-api'). Returns 'VERIFIED: ...' or 'NOT VERIFIED: ...'. Use after any consequential step instead of assuming it succeeded.",
+             {"expect": "A concrete, checkable statement about what should now be on screen"}, _verify_screen, category="vision"),
     ]
 
     for tool in tools:

@@ -49,56 +49,6 @@ VOWEL_EE = [(270, 60, 1.0), (2290, 120, 0.4), (3010, 150, 0.2), (3300, 180, 0.1)
 # Synthesis
 # ────────────────────────────────────────────────────────────────────
 
-def _glottal_source(f0: float, n: int, sr: int, vibrato: bool) -> np.ndarray:
-    """Harmonic-rich source at f0 with a natural onset pitch-scoop and a
-    fade-in vibrato — the raw 'buzz' before vocal-tract shaping."""
-    t = np.arange(n) / sr
-    dur = n / sr
-
-    # Pitch contour in cents around f0.
-    scoop = -35.0 * np.exp(-t / 0.05)               # start slightly flat, slide up
-    cents = scoop
-    if vibrato and dur > 0.6:
-        depth = 22.0
-        fade = np.clip((t - 0.25) / 0.25, 0.0, 1.0)  # vibrato eases in
-        cents = cents + depth * fade * np.sin(2 * np.pi * 5.4 * t)
-    f_inst = f0 * 2.0 ** (cents / 1200.0)
-
-    # Instantaneous fundamental phase, then sum harmonics (band-limited).
-    phase = np.cumsum(2.0 * np.pi * f_inst / sr)
-    source = np.zeros(n)
-    k = 1
-    nyq = 0.45 * sr
-    while k * f0 < nyq and k <= 45:
-        # Human glottal flow derivative drops off much faster than a sawtooth (-12dB/oct).
-        # We use k**1.8 to create a softer, more voice-like buzz instead of a harsh horn.
-        source += (1.0 / (k ** 1.8)) * np.sin(k * phase)
-        k += 1
-    m = np.max(np.abs(source))
-    if m > 0:
-        source /= m
-    return source
-
-
-def _formant_filter(source: np.ndarray, sr: int, formants) -> np.ndarray:
-    """Parallel bank of 2-pole resonators → vowel colouring. Falls back to the
-    raw source if SciPy is unavailable (still voice-like thanks to the rich
-    harmonics, just less 'vowel')."""
-    if not _SCIPY:
-        return source
-    out = np.zeros_like(source)
-    for fc, bw, gain in formants:
-        r = np.exp(-np.pi * bw / sr)
-        theta = 2.0 * np.pi * fc / sr
-        a = [1.0, -2.0 * r * np.cos(theta), r * r]
-        b = [1.0 - r]                                # peak-gain normalisation
-        out += gain * lfilter(b, a, source)
-    m = np.max(np.abs(out))
-    if m > 0:
-        out /= m
-    return out
-
-
 def _amp_envelope(n: int, sr: int, attack=0.055, release=0.12) -> np.ndarray:
     """Click-free raised-cosine attack/release with a full sustain between."""
     env = np.ones(n)
@@ -113,58 +63,31 @@ def _amp_envelope(n: int, sr: int, attack=0.055, release=0.12) -> np.ndarray:
 
 def render_note(f0: float, duration: float, sr: int = SR,
                 vibrato: bool = True, style: str = "Human Vocal Ah") -> np.ndarray:
-    """Render a single sung or played note at f0 for `duration` seconds."""
+    """Render a single sung or played note at f0 for `duration` seconds.
+    Uses a clean, pleasant additive synthesis model to prevent harsh distortion."""
     n = max(1, int(duration * sr))
     t = np.arange(n) / sr
     
-    if "Sine" in style:
-        phase = 2.0 * np.pi * f0 * t
-        wave = np.sin(phase)
-        wave *= _amp_envelope(n, sr, attack=0.01, release=0.05)
-        return wave.astype(np.float32)
+    # Base phase with optional vibrato
+    phase = 2.0 * np.pi * f0 * t
+    if vibrato and duration > 0.6:
+        vib_depth = 0.012 * f0  # Subtle pitch modulation
+        fade = np.clip((t - 0.25) / 0.25, 0.0, 1.0)
+        phase += fade * (vib_depth / f0) * np.sin(2.0 * np.pi * 5.4 * t)
         
-    elif "Piano" in style:
-        # Sustained electric piano (Rhodes-like)
-        # Gives a clear 'pluck' attack but sustains the fundamental for pitch-matching
-        wave = np.zeros(n)
-        for k in range(1, 7):
-            if k == 1:
-                env = np.ones(n)  # Fundamental stays strong
-            elif k == 2:
-                env = np.maximum(0.3, np.exp(-t * 2.0))  # First overtone settles to 30%
-            else:
-                env = np.exp(-t * (4.0 * k))  # Higher overtones decay quickly
-            wave += env * np.sin(2.0 * np.pi * f0 * k * t) / k
-            
-        wave *= _amp_envelope(n, sr, attack=0.01, release=0.2)
-        m = np.max(np.abs(wave))
-        if m > 0: wave /= m
-        return wave.astype(np.float32)
-        
-    elif "Synth" in style:
-        # Sawtooth mix
-        phase = 2.0 * np.pi * f0 * t
-        wave = 2.0 * (t * f0 - np.floor(t * f0 + 0.5))
-        # Add simple sub oscillator
-        wave += np.sin(phase * 0.5)
-        wave *= _amp_envelope(n, sr, attack=0.05, release=0.2)
-        m = np.max(np.abs(wave))
-        if m > 0: wave /= m
-        return wave.astype(np.float32)
-
-    # Otherwise assume vocal format
-    formants = VOWEL_AH
-    if "Oo" in style: formants = VOWEL_OO
-    elif "Ee" in style: formants = VOWEL_EE
+    # Clean additive synthesis (3-4 harmonics for a smooth vocal/organ timbre)
+    wave = np.sin(phase)                    # Fundamental (100%)
+    wave += 0.40 * np.sin(2.0 * phase)      # 2nd harmonic (adds body)
+    wave += 0.15 * np.sin(3.0 * phase)      # 3rd harmonic (adds presence)
+    wave += 0.05 * np.sin(4.0 * phase)      # 4th harmonic
     
-    source = _glottal_source(f0, n, sr, vibrato)
-    breath = np.random.randn(n) * 0.015
-    voiced = _formant_filter(source, sr, formants) + breath
-    voiced *= _amp_envelope(n, sr)
-    m = np.max(np.abs(voiced))
+    # Smooth amplitude envelope to prevent clicks
+    wave *= _amp_envelope(n, sr, attack=0.08, release=0.15)
+    
+    m = np.max(np.abs(wave))
     if m > 0:
-        voiced /= m
-    return voiced.astype(np.float32)
+        wave /= m
+    return wave.astype(np.float32)
 
 
 def render_exercise(exercise: Exercise, sr: int = SR, style: str = "Human Vocal Ah") -> np.ndarray:

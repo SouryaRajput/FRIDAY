@@ -29,12 +29,13 @@ import numpy as np
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QSizePolicy,
-    QComboBox, QStackedWidget,
+    QComboBox, QStackedWidget, QScrollArea, QFrame,
 )
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QObject
 
 from singing_coach.theme import (
-    Color, Font, Space, Radius, app_qss, primary_button_qss, ghost_button_qss,
+    Color, Font, Space, Radius, Glass, Shadow,
+    app_qss, primary_button_qss, ghost_button_qss, glass_button_qss,
 )
 from singing_coach.ui.components import Card, Pill, heading, caption
 from singing_coach.ui.header import Header
@@ -60,6 +61,9 @@ from singing_coach.progression import (
 from singing_coach.ui.v2_panels import (
     HomePanel, ProfilePanel, ProgressPanel, RangePanel,
 )
+from singing_coach.ui.song_panel import SongPanel
+from singing_coach.ui.achievements_panel import AchievementsPanel
+from singing_coach.ui.settings_panel import SettingsPanel
 from singing_coach.ui.sidebar import Sidebar
 from singing_coach.ui.note_picker import NotePickerDialog
 
@@ -105,7 +109,7 @@ class SingingCoachWindow(QWidget):
         super().__init__(parent)
         self.setWindowTitle("ORION Singing Coach")
         self.setMinimumSize(1120, 760)
-        self.setStyleSheet(f"background-color: {Color.BG}; {app_qss()}")
+        self.setStyleSheet(f"background-color: {Color.BG};")
 
         # -- domain services --
         self.db = CoachDatabase()
@@ -167,26 +171,42 @@ class SingingCoachWindow(QWidget):
         # ── Sidebar ──
         self.sidebar = Sidebar()
         self.sidebar.nav_clicked.connect(self._on_sidebar_nav)
+        self.sidebar.theme_toggled.connect(self._on_theme_toggled)
         root.addWidget(self.sidebar)
 
         # ── Main Content Area ──
         main_area = QWidget()
-        main_lay = QVBoxLayout(main_area)
-        main_lay.setContentsMargins(Space.XL, Space.XL, Space.XL, Space.XL)
-        main_lay.setSpacing(Space.LG)
+        self.main_lay = QVBoxLayout(main_area)
+        self.main_lay.setContentsMargins(Space.MD, Space.XL, Space.MD, Space.MD)
+        self.main_lay.setSpacing(Space.MD)
 
         self.header = Header()
         self.header.choose_note_btn.clicked.connect(self._on_choose_note)
-        main_lay.addWidget(self.header)
+        self.header.toggle_sidebar_btn.clicked.connect(self._toggle_sidebar)
+        self.main_lay.addWidget(self.header)
 
         self.pages = QStackedWidget()
         self.home_panel = HomePanel(self._start_plan_mode)
+        self.song_panel = SongPanel(self._start_plan_mode)
+        self.song_panel.song_ready.connect(self._on_song_ready)
         self.progress_panel = ProgressPanel()
+        self.achievements_panel = AchievementsPanel()
         self.range_panel = RangePanel(
             lambda: self._start_plan_mode(TrainingMode.RANGE_TEST.value))
         self.profile_panel = ProfilePanel(
             self._switch_profile, self._create_profile)
-        self.pages.addWidget(self.home_panel)
+        self.settings_panel = SettingsPanel()
+        
+        def _wrap_scroll(widget):
+            scroll = QScrollArea()
+            scroll.setWidget(widget)
+            scroll.setWidgetResizable(True)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+            return scroll
+
+        self.pages.addWidget(_wrap_scroll(self.home_panel))
 
         training = QWidget()
         training_root = QVBoxLayout(training)
@@ -198,32 +218,49 @@ class SingingCoachWindow(QWidget):
         body.addLayout(self._build_right_column(), stretch=5)
         training_root.addLayout(body)
         
-        self.pages.addWidget(training)
-        self.pages.addWidget(self.progress_panel)
-        self.pages.addWidget(self.range_panel)
-        self.pages.addWidget(self.profile_panel)
+        self.pages.addWidget(_wrap_scroll(training))
+        self.pages.addWidget(_wrap_scroll(self.song_panel))
+        self.pages.addWidget(_wrap_scroll(self.progress_panel))
+        self.pages.addWidget(_wrap_scroll(self.achievements_panel))
+        self.pages.addWidget(_wrap_scroll(self.range_panel))
+        self.pages.addWidget(_wrap_scroll(self.profile_panel))
+        self.pages.addWidget(_wrap_scroll(self.settings_panel))
         
-        main_lay.addWidget(self.pages, stretch=1)
+        self.main_lay.addWidget(self.pages, stretch=1)
         root.addWidget(main_area, stretch=1)
         
-        self.pages.setCurrentIndex(1)
-        
+        self.pages.setCurrentIndex(0)
+
         # ── Developer Overlay ──
         self.dev_overlay = QLabel(self)
         self.dev_overlay.setStyleSheet(
-            "background-color: rgba(0, 0, 0, 0.85); "
-            "color: #00FF00; "
-            "font-family: 'Courier New', monospace; "
-            "font-size: 13px; "
+            f"background-color: {Color.rgba(Color.BG, 0.92)}; "
+            f"color: {Color.SUCCESS}; "
+            f"font-family: {Font.MONO}; "
+            f"font-size: {Font.SMALL}px; "
             "font-weight: bold; "
-            "padding: 12px; "
-            "border: 1px solid #00FF00; "
-            "border-radius: 8px;"
+            f"padding: {Space.MD}px; "
+            f"border: 1px solid {Color.rgba(Color.ACCENT, 0.30)}; "
+            f"border-radius: {Radius.SM}px;"
         )
         self.dev_overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.dev_overlay.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.dev_overlay.setFixedSize(280, 380)
         self.dev_overlay.hide()
+        
+    def _toggle_sidebar(self):
+        """Toggle sidebar visibility with smooth collapse animation."""
+        if hasattr(self.sidebar, 'toggle_collapse'):
+            self.sidebar.toggle_collapse()
+            is_expanded = getattr(self.sidebar, 'is_expanded', True)
+        else:
+            visible = not self.sidebar.isVisible()
+            self.sidebar.setVisible(visible)
+            is_expanded = visible
+        if is_expanded:
+            self.main_lay.setContentsMargins(Space.XL, Space.XL, Space.XL, Space.XL)
+        else:
+            self.main_lay.setContentsMargins(Space.XXL, Space.XL, Space.XXL, Space.XL)
         
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -242,9 +279,36 @@ class SingingCoachWindow(QWidget):
             super().keyPressEvent(event)
         
     def _on_sidebar_nav(self, name: str):
-        mapping = {"Home": 0, "Train": 1, "Progress": 2, "Range": 3, "Profile": 4}
+        # 0: Home, 1: Train, 2: Songs, 3: Progress, 4: Achievements, 5: Range, 6: Profile, 7: Settings
+        mapping = {
+            "Home": 0, "Train": 1, "Songs": 2, "Progress": 3, "Achievements": 4, 
+            "Range": 5, "Profile": 6, "Settings": 7
+        }
         if name in mapping:
             self.pages.setCurrentIndex(mapping[name])
+            
+    def _on_song_ready(self, exercise):
+        self._load_exercise(exercise)
+        self.pages.setCurrentIndex(1)  # Navigate to Train page
+            
+    def _on_theme_toggled(self, new_mode: str):
+        from PyQt6.QtWidgets import QApplication
+        from singing_coach.theme import app_qss
+        app = QApplication.instance()
+        if app:
+            app.setStyleSheet(app_qss())
+        self.setStyleSheet(f"background-color: {Color.BG};")
+        
+        # We also need to refresh the layout to pick up new QSS strings in components
+        # For simplicity, we trigger a full UI rebuild or instruct user to restart
+        # To avoid dropping state, we just refresh the stylesheets of known widgets
+        def reapply_qss(w):
+            w.setStyleSheet(w.styleSheet())
+            for child in w.children():
+                if isinstance(child, QWidget):
+                    reapply_qss(child)
+        reapply_qss(self)
+        self.update()
 
     def _build_left_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
@@ -326,19 +390,26 @@ class SingingCoachWindow(QWidget):
 
         # --- Buttons ---
         ex_row = QHBoxLayout()
-        self.example_btn = QPushButton("▶  Hear Example (Cortesia)")
+        self.example_btn = QPushButton("▶  Hear Example")
         self.example_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.example_btn.setStyleSheet(f"""
             QPushButton {{
-                background: {Color.ACCENT};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 {Color.ACCENT_BRIGHT},
+                    stop:1 {Color.ACCENT});
                 color: #FFFFFF;
                 font-size: {Font.BODY}px;
-                font-weight: 600;
-                padding: 10px 20px;
+                font-weight: 700;
+                padding: 10px 22px;
                 border-radius: {Radius.MD}px;
                 border: none;
+                border-top: 1px solid {Color.rgba('#FFFFFF', 0.15)};
             }}
-            QPushButton:hover {{ background: {Color.ACCENT_BRIGHT}; }}
+            QPushButton:hover {{
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 {Color.rgba(Color.ACCENT_BRIGHT, 1.0)},
+                    stop:1 {Color.ACCENT_BRIGHT});
+            }}
         """)
         self.example_btn.clicked.connect(self._on_hear_example)
         if not ExamplePlayer.available():

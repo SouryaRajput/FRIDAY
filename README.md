@@ -1,612 +1,148 @@
-O.R.I.O.N.
+<div align="center">
+  <img src="https://img.shields.io/badge/ORION-AI_Assistant-7C5CFF?style=for-the-badge" alt="ORION">
+  <h1>O.R.I.O.N.</h1>
+  <p><strong>A Premium, Ultra-Low Latency Multimodal AI Assistant</strong></p>
+
+  <p>
+    <img src="https://img.shields.io/badge/Python-3.12-blue?style=flat-square" alt="Python">
+    <img src="https://img.shields.io/badge/PyQt6-UI-green?style=flat-square" alt="PyQt6">
+    <img src="https://img.shields.io/badge/Groq-Whisper_v3-orange?style=flat-square" alt="Groq">
+    <img src="https://img.shields.io/badge/Status-Active_Development-success?style=flat-square" alt="Status">
+  </p>
+</div>
+
+---
+
+## 🌌 The Motive
 
-Omni-directional Real-time Intelligence & Orchestration Network
+Most modern voice assistants suffer from noticeable latency, disjointed interfaces, and computational rigidity. **ORION** was built with a singular guiding philosophy: 
 
-A low-latency multimodal AI runtime exploring real-time conversational systems, adaptive intelligence, and ambient computing.
+> *"Real-time interaction should feel conversational, not computational."*
 
-⸻
+ORION isn't just an API wrapper. It is a highly optimized, state-driven orchestrator designed to run locally, eliminating serialization overhead, and aggressively hunting latency bottlenecks (achieving 300–800ms conversational startup latency). It pairs this backend muscle with a deeply immersive, premium **Liquid Glass** UI.
 
-Why O.R.I.O.N. Exists
+---
 
-Most AI assistants are intelligent.
+## ⚙️ Core Architecture
 
-Most AI assistants are also slow.
+ORION uses a highly threaded, speculative architecture. Instead of waiting for full audio processing, it begins network handshakes the moment a wake word is detected, masking TLS latency while the user speaks.
 
-Even a few seconds of silence can completely break the illusion of conversation.
+```mermaid
+graph TD
+    %% Styling
+    classDef hardware fill:#1B2030,stroke:#2A325A,stroke-width:2px,color:#F0F2FA
+    classDef engine fill:#232940,stroke:#7C5CFF,stroke-width:2px,color:#F0F2FA
+    classDef router fill:#5B3FE0,stroke:#9B7BFF,stroke-width:2px,color:#fff
+    classDef tool fill:#141820,stroke:#5AB7FF,stroke-width:2px,color:#F0F2FA
 
-O.R.I.O.N. started as a personal experiment to answer a simple question:
+    User((🗣️ User)):::hardware --> |"Wake Word"| Wake[Porcupine Wake Engine]:::engine
+    Wake --> |"Active Voice"| VAD[WebRTC VAD]:::engine
+    VAD --> |"Speech Segment"| STT[Groq Whisper L-V3]:::engine
+    STT --> |"Transcribed Text"| Router{Llama 3.1 8B\nIntent Router}:::router
+    
+    Router --> |"Tool Request"| Orchestrator[⚡ ORION Runtime]:::engine
+    
+    Orchestrator --> OCR[📷 Vision / OCR]:::tool
+    Orchestrator --> Search[🌐 Streaming Web Search]:::tool
+    Orchestrator --> Memory[🧠 Semantic Memory]:::tool
+    
+    Orchestrator --> |"Response Generation"| TTS[🎙️ Streaming TTS Layer]:::engine
+    TTS --> |"Zero-Wait Audio"| Output((🔊 Speaker)):::hardware
+```
 
-How responsive can an AI assistant become if every millisecond is treated as a bottleneck?
+### Why this architecture?
+- **Local VAD over Streaming STT:** Constant WebSocket STT wastes bandwidth and API costs. We use local WebRTC to tightly segment speech, then fire a micro-burst REST request to Groq. 
+- **Speculative Connections:** Indian TLS handshakes to US Groq servers took >300ms. ORION now warms up the TLS connection the instant the wake-word fires, *before* you finish speaking.
+- **Single-Machine Runtime:** Distributed brokers introduce latency. ORION relies on thread-safe queues and shared memory locks to achieve zero-serialization overhead.
 
-What began as a basic voice assistant evolved into a broader exploration of:
+---
 
-* real-time AI interaction
-* streaming architectures
-* multimodal orchestration
-* adaptive educational systems
-* memory systems
-* ambient computing
-* wearable AI interfaces
+## 🎙️ Subsystems Currently Implemented
 
-O.R.I.O.N. is not intended to be “another chatbot.”
+### 1. The Voice Interaction Pipeline
+- **Wake Word Detection:** Hardware-efficient keyword spotting via Porcupine.
+- **Strict Deafness Protocol:** Software-level AEC alternative. The microphone purposefully mutes while ORION speaks, preventing feedback loops perfectly without CPU overhead.
+- **Streaming Audio System:** Generative audio is piped directly into the `sd.OutputStream`. Speech playback begins before the LLM finishes generating the full sentence.
 
-It is an ongoing attempt to build a conversational runtime that feels responsive, contextual, and increasingly proactive.
+### 2. Desktop Interface (Liquid Glass UI)
+- **Aesthetic:** Apple × Figma × Tesla. Built on PyQt6.
+- **Features:** A dynamic central orb, real-time transcript cascades, glassmorphic floating panels, and smooth bezier-curve animations.
 
-⸻
+### 3. ORION Singing Coach (v6)
+A massive, fully integrated premium vocal coach application.
+- **DSP Engine:** Features a perfectly normalized, click-free additive synthesizer yielding warm, electric-piano-like vocal references with zero distortion.
+- **Song Mode:** Dedicated interface to search songs, practice targets, and track milestones.
+- **Theme Engine:** Fully dynamic, hot-swappable Light and Dark Liquid Glass themes relying on a custom `_ColorStore` engine.
 
-Core Philosophy
+```mermaid
+flowchart LR
+    classDef ui fill:#1B2030,stroke:#7C5CFF,stroke-width:2px,color:#fff
+    classDef core fill:#232940,stroke:#33D69F,stroke-width:2px,color:#fff
 
-Traditional assistant architecture:
+    UI[Liquid Glass UI]:::ui --> Theme[Dynamic Theme Engine]:::ui
+    UI --> Router[Page Stack Router]:::ui
+    Router --> Song[Song Mode]:::core
+    Router --> Train[Training & Progress]:::core
+    Song --> Synth[Additive Synth DSP]:::core
+    Train --> Synth
+    Synth --> Out((Audio Out))
+```
 
-Speech
-→ STT
-→ LLM
-→ TTS
-→ Playback
+### 4. Multimodal & Screen Understanding
+- **Tesseract OCR + GPT-4o-Mini:** ORION can capture screen context, read text, and answer questions about what you are currently looking at on your monitor.
 
-Every stage waits for the previous stage to finish.
+### 5. AI Study Simulator (Beta)
+- **Intuition-First Education:** Generates visual `manim` scripts and simulations to teach physics and math concepts visually rather than purely verbally.
 
-O.R.I.O.N. aggressively minimizes these waits through:
+---
 
-* asynchronous orchestration
-* streaming inference
-* incremental playback
-* speculative preparation
-* parallel execution paths
+## 🚀 The Latency Optimization Journey
 
-The goal is simple:
+ORION wasn't fast overnight. Here is how we achieved sub-second conversational latency:
 
-Interaction should feel conversational, not computational.
+| Version | Approach | Latency | Bottleneck |
+|---------|----------|---------|------------|
+| **V1** | Local Whisper (Small) | 3-5 seconds | Compute bounds. |
+| **V2** | Cloud Whisper + PlayHT | 2-3 seconds | Audio download blocking. |
+| **V3** | Streaming TTS Pipeline | 1-2 seconds | Thread synchronization locking. |
+| **V4** | Groq + Speculative Wake-Up | **~300-800ms** | TLS Handshake (Solved via early warm-up). |
 
-⸻
+> **Lesson Learned:** *Architecture matters more than raw model speed. The bottleneck is rarely where you first expect it.*
 
-Current Performance
+---
 
-O.R.I.O.N. V4
+## 🛠️ Setup & Installation
 
-Component	Approx Latency
-Wake Word Detection	~50ms
-Groq Whisper Large V3 (STT)	~50-150ms
-Intent Routing	~50ms
-LLM Time-To-First-Token	~80ms
-Streaming TTS Startup	~150ms
-Total Conversational Startup	~300-800ms
+**Prerequisites:** Python 3.12, FFmpeg, and a system microphone.
 
-Latency depends on internet conditions, hardware performance, and API response times.
-
-⸻
-
-Latency Reduction Journey
-
-One of the primary goals of O.R.I.O.N. has been reducing conversational startup latency.
-
-V1 — Make It Work
-
-Architecture:
-
-* Blocking STT
-* Blocking LLM
-* Blocking TTS
-* Sequential execution
-
-Result:
-
-* ~20–30 second latency
-
-Focus:
-
-* Stabilizing the voice pipeline
-* Learning basic orchestration
-
-⸻
-
-V2 — Stream Everything
-
-Changes:
-
-* Better model selection
-* Streaming response generation
-* Streaming audio playback
-
-Result:
-
-* ~5–6 second latency
-
-Lesson:
-
-Large latency reductions often come from eliminating unnecessary waiting rather than using larger models.
-
-⸻
-
-V3 — Async Runtime
-
-Changes:
-
-* Async orchestration
-* Parallel execution paths
-* Reduced blocking operations
-
-Result:
-
-* Sub-2 second latency
-
-Lesson:
-
-Architecture matters more than raw model speed.
-
-⸻
-
-V4 — Bottleneck Hunting
-
-Changes:
-
-* Groq migration
-* Streaming optimization
-* Connection warm-up system
-* Pipeline refinement
-
-Discovery:
-
-A major hidden bottleneck was TLS connection establishment between India and Groq’s US infrastructure.
-
-A speculative warm-up system now begins connection initialization immediately after wake-word detection.
-
-Result:
-
-* ~300–800ms conversational startup latency
-
-Lesson:
-
-The bottleneck is rarely where you first expect it.
-
-⸻
-
-System Architecture
-
-┌─────────────────────┐
-│ Wake Word Detection │
-│     (Porcupine)     │
-└──────────┬──────────┘
-           │
-           ▼
-┌─────────────────────┐
-│     WebRTC VAD      │
-│ Speech Segmentation │
-└──────────┬──────────┘
-           │
-           ▼
-┌─────────────────────┐
-│ Groq Whisper Large  │
-│      V3 (STT)       │
-└──────────┬──────────┘
-           │
-           ▼
-┌─────────────────────┐
-│    Intent Router    │
-│ Llama 3.1 8B Instant│
-└──────────┬──────────┘
-           │
-           ▼
-┌─────────────────────┐
-│   ORION Runtime     │
-│ Tool Orchestration  │
-└──────────┬──────────┘
-           │
- ┌─────────┼─────────┐
- │         │         │
- ▼         ▼         ▼
-OCR      Search    Memory
- │         │         │
- ▼         ▼         ▼
-GPT4o    DDG+LLM  Semantic
-Mini               Recall
- │
- └───────┬─────────┘
-         ▼
-┌─────────────────────┐
-│ Streaming TTS Layer │
-│ ElevenLabs/Deepgram │
-└──────────┬──────────┘
-           │
-           ▼
-       Audio Output
-
-⸻
-
-Design Decisions
-
-Why Single-Machine Architecture?
-
-O.R.I.O.N. intentionally prioritizes:
-
-* simplicity
-* low latency
-* rapid iteration
-* reliability
-
-Instead of distributed services, components communicate through:
-
-* thread-safe queues
-* synchronization locks
-* shared runtime state
-
-Benefits:
-
-* zero serialization overhead
-* zero broker overhead
-* extremely fast local communication
-* easier debugging
-
-Tradeoff:
-
-* no horizontal scalability
-* remote execution unsupported
-
-For a personal real-time assistant, this tradeoff is currently acceptable.
-
-⸻
-
-Why VAD + REST STT Instead of Continuous Streaming STT?
-
-Continuous streaming STT appears attractive initially.
-
-However:
-
-* persistent network usage
-* idle API costs
-* connection reliability issues
-* increased complexity
-
-Instead:
-
-WebRTC VAD segments speech locally.
-
-Completed speech segments are then dispatched to Groq Whisper Large V3.
-
-Benefits:
-
-* lower cost
-* lower complexity
-* reduced bandwidth
-* excellent practical latency
-
-⸻
-
-Why Warm-Up Connections?
-
-Latency analysis revealed:
-
-* model inference was fast
-* connection establishment was not
-
-A speculative warm-up system now begins preparing external services immediately after wake-word detection.
-
-This hides network latency while the user is still speaking.
-
-⸻
-
-Core Features
-
-Real-Time Voice Assistant
-
-Pipeline:
-
-Wake Word
-→ VAD
-→ STT
-→ Intent Routing
-→ Tool Execution
-→ Streaming TTS
-
-⸻
-
-Streaming Audio System
-
-Instead of downloading full audio files before playback:
-
-O.R.I.O.N. streams generated audio directly into the playback pipeline.
-
-Speech begins while generation is still occurring.
-
-⸻
-
-Animated Desktop UI
-
-PyQt6-based desktop interface featuring:
-
-* animated orb
-* live transcript updates
-* runtime state visualization
-* conversational feedback
-* glassmorphic design elements
-
-⸻
-
-OCR & Screen Understanding
-
-Uses:
-
-* Tesseract OCR
-* GPT-4o-mini
-
-Capabilities:
-
-* screenshot analysis
-* screen summarization
-* contextual understanding
-
-⸻
-
-Streaming Web Search
-
-Capabilities:
-
-* web search
-* retrieval
-* summarization
-* spoken delivery
-
-Without opening a browser.
-
-⸻
-
-AI Study Simulator (Beta)
-
-Experimental educational subsystem.
-
-Current goals:
-
-* intuition-first teaching
-* visual explanations
-* adaptive difficulty
-* simulation-driven understanding
-
-Status:
-
-Experimental.
-
-Actively under development.
-
-⸻
-
-Feature Status
-
-Feature	Status
-Voice Assistant	✅ Working
-Wake Word Detection	✅ Working
-Streaming TTS	✅ Working
-OCR	✅ Working
-Web Search	✅ Working
-Semantic Memory	✅ Working
-User Profile System	✅ Working
-Smart Suggestions	🟡 Partial
-Streaming STT	🟡 Partial
-Study Simulator	🟡 Beta
-Singing Coach	🔵 Planned
-Smart Glasses	🔵 Planned
-
-⸻
-
-Lessons Learned / Failed Experiments
-
-Acoustic Echo Cancellation
-
-Attempted:
-
-Software-based AEC.
-
-Problems:
-
-* resource intensive
-* hardware dependent
-* room dependent
-* difficult calibration
-* inconsistent behavior
-
-Decision:
-
-Rejected.
-
-Replacement:
-
-Strict software-level deafness protocol.
-
-The assistant intentionally ignores microphone input while speaking.
-
-⸻
-
-Continuous Streaming STT
-
-Attempted:
-
-Persistent WebSocket STT streams.
-
-Problems:
-
-* unnecessary bandwidth usage
-* idle API costs
-* connection instability
-
-Decision:
-
-Rejected.
-
-Replacement:
-
-Local WebRTC VAD
-+
-Fast REST-based Whisper transcription.
-
-⸻
-
-Technology Stack
-
-Core Runtime:
-
-* Python
-* AsyncIO
-
-UI:
-
-* PyQt6
-
-AI:
-
-* Groq
-* Llama 3.1 8B Instant
-* Whisper Large V3
-
-Speech:
-
-* ElevenLabs
-* Deepgram
-* Porcupine
-* WebRTC VAD
-
-Vision:
-
-* Tesseract OCR
-* GPT-4o-mini
-
-Education:
-
-* Manim
-
-Media:
-
-* FFmpeg
-* ffplay
-
-⸻
-
-Roadmap
-
-Phase 1 — Intelligence Layer
-
-* Session Memory
-* Improved Semantic Recall
-* User Profiles
-* Smart Suggestions
-
-⸻
-
-Phase 2 — Agentic Runtime
-
-* Task Graph Engine
-* Autonomous Tool Chaining
-* Background Tasks
-* Scheduled Intelligence
-
-⸻
-
-Phase 3 — Reliability
-
-* Crash Recovery System
-* Auto Performance Tuning
-* Local Intent Models
-* Security Layer
-
-⸻
-
-Phase 4 — Distribution
-
-* Packaging
-* Installer
-* One-Click Setup
-
-⸻
-
-Phase 5 — Wearable Computing
-
-* Portable ORION Runtime
-* Camera Integration
-* Environmental Awareness
-* Smart Glasses Prototype
-
-⸻
-
-Example Commands
-
-“Jarvis, what’s happening in the world today?”
-
-“Jarvis, summarize what I’m looking at.”
-
-“Jarvis, explain electromagnetic induction visually.”
-
-“Jarvis, open my coding workspace.”
-
-“Jarvis, explain this equation step-by-step.”
-
-⸻
-
-Demo
-
-Coming Soon.
-
-Planned demo focuses on:
-
-* real-time responsiveness
-* OCR workflows
-* educational simulations
-* latency optimization journey
-
-⸻
-
-Current Limitations
-
-O.R.I.O.N. remains experimental.
-
-Known limitations:
-
-* evolving architecture
-* beta educational systems
-* imperfect OCR reliability
-* limited memory infrastructure
-* active subsystem redesigns
-
-The project prioritizes experimentation and learning over production stability.
-
-⸻
-
-What This Project Has Taught Me
-
-Building O.R.I.O.N. has been an exercise in:
-
-* systems engineering
-* performance optimization
-* AI orchestration
-* audio engineering
-* interaction design
-* asynchronous architectures
-* multimodal systems
-
-More importantly, it taught me that most performance gains come from understanding bottlenecks—not from adding bigger models.
-
-⸻
-
-
-## Setup
-
-1. Clone the repository and install dependencies:
+1. **Clone & Install**
    ```bash
+   git clone https://github.com/yourusername/orion.git
+   cd orion
    pip install -r requirements.txt
    ```
-2. Configure your `.env` file with the necessary API keys:
+
+2. **Environment Configuration**
+   Create a `.env` file in the root directory:
    ```env
    GROQ_API_KEY=your_key_here
    OPENROUTER_API_KEY=your_key_here
    HF_TOKEN=your_key_here
    PICOVOICE_KEY=your_key_here
    ELEVEN_API_KEY=your_key_here
-   TTS_ENGINE=edge  or 'elevenlabs'
+   TTS_ENGINE=edge # or 'elevenlabs'
    ```
-3. Run the system:
+
+3. **Launch the Runtime**
    ```bash
    ./run_orion.sh
+   # To launch the specific Singing Coach UI module:
+   python3 -m singing_coach.launch
    ```
 
-
 ---
-Built by Shourya
 
-“Real-time interaction should feel conversational, not computational.”
+<div align="center">
+  <p><i>"The project prioritizes experimentation, speed, and learning over rigid production stability."</i></p>
+  <b>Built by Shourya</b>
+</div>

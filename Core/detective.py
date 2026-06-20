@@ -69,12 +69,16 @@ def _parse_vision_json(raw: str) -> dict:
     platform_match = re.search(r"platform[\"']?\s*[:=]\s*[\"']([^\"']+)", raw, re.I)
     person_match = re.search(r"person[\"']?\s*[:=]\s*[\"']([^\"']+)", raw, re.I)
     channel_match = re.search(r"channel[\"']?\s*[:=]\s*[\"']([^\"']+)", raw, re.I)
+    highlight_match = re.search(r"highlighted_message[\"']?\s*[:=]\s*[\"']([^\"']+)", raw, re.I)
+    
     if platform_match:
         result["platform"] = platform_match.group(1)
     if person_match:
         result["person"] = person_match.group(1)
     if channel_match:
         result["channel"] = channel_match.group(1)
+    if highlight_match:
+        result["highlighted_message"] = highlight_match.group(1)
     result["messages"] = []
     return result
 
@@ -197,8 +201,10 @@ def analyze_conversation(speak_fn: callable) -> str:
             "Look at this screenshot. What chat application is open? "
             "What is the name of the person or channel being viewed? "
             "Extract ALL visible messages with their authors in chronological order. "
+            "Also, if any message is explicitly highlighted, selected, or focused, extract it. "
             "Return as JSON: "
             '{\"platform\": \"...\", \"person\": \"...\", \"channel\": \"...\", '
+            '\"highlighted_message\": \"...\", '
             '\"messages\": [{\"author\": \"...\", \"text\": \"...\"}]}'
         )
         vision_raw = analyze_screen_with_llm(screenshot_path, vision_prompt)
@@ -207,6 +213,7 @@ def analyze_conversation(speak_fn: callable) -> str:
         platform = vision_data.get("platform", "unknown").lower()
         person = vision_data.get("person", "Unknown")
         channel = vision_data.get("channel", "")
+        highlighted = vision_data.get("highlighted_message", "")
         messages = vision_data.get("messages", [])
 
         if len(messages) < 3:
@@ -230,9 +237,13 @@ def analyze_conversation(speak_fn: callable) -> str:
 
 **HOW TO HOOK THEM:** Based on their interests and personality, what topics would engage them? What communication style would resonate?
 
-Then generate 3 casual, natural reply suggestions that would hook this person based on the last few messages in the conversation. Make them casual and natural, matching the vibe of the chat."""
+Then generate 3 casual, natural reply suggestions. If a 'highlighted_message' is provided below, your reply suggestions MUST be a direct, appropriate response to that specific highlighted message. Otherwise, base the suggestions on the last few messages. Make them casual and natural, matching the vibe of the chat."""
 
-    full_context = f"Target person: {person}\nPlatform: {platform}\nChannel: {channel}\n\nRecent conversation context:\n{msg_text}"
+    full_context = f"Target person: {person}\nPlatform: {platform}\nChannel: {channel}\n"
+    if 'highlighted' in locals() and highlighted:
+        full_context += f"\n*** HIGHLIGHTED MESSAGE TO REPLY TO: '{highlighted}' ***\n"
+        
+    full_context += f"\nRecent conversation context:\n{msg_text}"
 
     analysis = _llm_analyze(analysis_prompt, full_context)
 

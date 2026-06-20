@@ -53,12 +53,16 @@ def main():
     app.setApplicationName("ORION Singing Coach")
     app.setOrganizationName("ORION")
 
-    font = QFont("Inter", 10)
+    font = QFont("Inter", 11)
     font.setStyleHint(QFont.StyleHint.SansSerif)
     app.setFont(font)
 
+    # Apply the premium glass design system globally.
+    from singing_coach.theme import app_qss
+    app.setStyleSheet(app_qss())
+
     window = SingingCoachWindow()
-    window.resize(1280, 820)
+    window.resize(1440, 900)
     window.show()
     sys.exit(app.exec())
 

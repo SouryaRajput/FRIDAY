@@ -784,7 +784,7 @@ def handle_intent(data):
             name="Agent Task", 
             goal=goal,
             priority="normal",
-            execution_mode="react"  # 🔥 Use the dynamic ReAct tool registry
+            execution_mode="graph"  # 🔥 Use the advanced dynamic Task Graph engine
         )
         print(f"[PIPELINE] Submitted background task {task_id}")
         return

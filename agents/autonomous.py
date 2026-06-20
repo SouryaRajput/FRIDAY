@@ -21,17 +21,29 @@ class AgentLoop:
     The LLM observes → thinks → acts → observes in a loop.
     """
 
-    def __init__(self, goal: str, max_steps: int = 20, speak_fn: Optional[Callable] = None):
+    # Tools whose effect is worth auto-verifying when the model forgets to.
+    _WORLD_CHANGING = {"interaction", "browser", "system"}
+    # Consecutive unrecovered failures before we stop guessing and ask the user.
+    STUCK_THRESHOLD = 3
+
+    def __init__(self, goal: str, max_steps: int = 20, speak_fn: Optional[Callable] = None,
+                 ask_fn: Optional[Callable] = None):
         if not goal.strip():
             raise ValueError("Agent goal cannot be empty.")
         self.goal = goal
         self.max_steps = max(1, min(max_steps, 20))
         self.speak_fn = speak_fn
+        # ask_fn(question)->answer. Defaults to the background human-in-the-loop
+        # channel so the agent can escalate instead of doing random things.
+        self.ask_fn = ask_fn
         self.scratchpad = []        # List of {thought, action, input, observation}
+        self.plan = []              # The living task graph: [{step, status}, ...]
         self.step = 0
         self.cancelled = False
         self._start_time = None
         self._recent_actions = []
+        self._failures = 0          # consecutive unrecovered failures
+        self._escalations = 0       # how many times we've asked the user
 
     def run(self) -> str:
         """Execute the ReAct loop. Returns the final answer string."""
@@ -56,14 +68,29 @@ class AgentLoop:
             if self.cancelled:
                 return "Task was cancelled by user."
 
-            # Build the full prompt with scratchpad history
+            # Build the full prompt with the living plan + scratchpad history
             user_prompt = self._build_user_prompt(memories)
 
             # Ask the LLM for the next action
             decision = self._think(system_prompt, user_prompt)
 
             if decision is None:
-                return self._force_summarize()
+                # The planner itself failed (timeout / bad JSON). Count it, and if
+                # we keep failing, escalate rather than spin.
+                self._failures += 1
+                if self._failures >= self.STUCK_THRESHOLD:
+                    escalated = self._escalate(
+                        "My planner keeps failing to respond. Should I keep trying "
+                        "or stop?")
+                    if escalated is None:
+                        return self._blocked_summary("the planner stopped responding")
+                    self._failures = 0
+                continue
+
+            # The model maintains an explicit, evolving plan (its "task graph").
+            new_plan = decision.get("plan")
+            if isinstance(new_plan, list) and new_plan:
+                self.plan = new_plan
 
             # Check for final answer
             if decision.get("final_answer"):
@@ -72,38 +99,94 @@ class AgentLoop:
                 print(f"[AGENT] Goal achieved in {self.step + 1} steps ({elapsed:.1f}s)")
                 return answer
 
-            # Extract action
             action = decision.get("action", "")
             action_input = decision.get("action_input", {})
             thought = decision.get("thought", "")
             if not action or not isinstance(action_input, dict):
                 print("[AGENT] Invalid action payload from planner.")
-                return self._force_summarize()
+                self._record("(invalid)", {}, thought,
+                             "Your last response had no valid action. Re-read the "
+                             "OUTPUT FORMAT and return one JSON action.")
+                self._failures += 1
+                if self._failures >= self.STUCK_THRESHOLD:
+                    return self._blocked_summary("I could not produce a valid action")
+                continue
 
+            # ── Escalation action: the agent explicitly asks the user ──
+            if action == "ask_user":
+                question = action_input.get("question") or action_input.get("text") \
+                    or "I need your guidance to proceed. How should I continue?"
+                answer = self._escalate(question)
+                if answer is None:
+                    return self._blocked_summary(
+                        f"I needed your input but had no way to ask: {question}")
+                self._record("ask_user", {"question": question}, thought,
+                             f"USER ANSWERED: {answer}")
+                self._failures = 0      # the human just unblocked us
+                continue
+
+            # The expectation to verify can live at the top level or inside input.
+            expect = decision.get("expect")
+            if not expect and isinstance(action_input, dict):
+                expect = action_input.pop("expect", None)
+
+            # ── Repeated-action guard: don't keep doing the same failing thing ──
             signature = json.dumps([action, action_input], sort_keys=True)
             self._recent_actions.append(signature)
             self._recent_actions = self._recent_actions[-3:]
             if len(self._recent_actions) == 3 and len(set(self._recent_actions)) == 1:
-                print(f"[AGENT] Stopping repeated action loop: {action}")
-                return self._force_summarize()
+                print(f"[AGENT] Repeated action detected: {action}")
+                answer = self._escalate(
+                    f"I keep repeating the same action without progress: "
+                    f"{action}({json.dumps(action_input)[:150]}). How should I proceed?")
+                self._recent_actions = []
+                if answer is None:
+                    return self._blocked_summary(
+                        f"I got stuck repeating {action} and could not ask you")
+                self._record(action, action_input, thought, f"USER ANSWERED: {answer}")
+                self._failures = 0
+                continue
 
-            print(f"[AGENT] Step {self.step + 1}: planning {action}...")
-            print(f"[AGENT]   → {action}({json.dumps(action_input)[:100]})")
+            print(f"[AGENT] Step {self.step + 1}: {action}({json.dumps(action_input)[:100]})")
 
             # Execute the tool
             observation = ToolRegistry.execute(action, **action_input)
-            observation_str = str(observation)[:3000]  # Cap observation size
+            observation_str = str(observation)[:3000]
+            failed = observation_str.lstrip().lower().startswith("error")
 
-            print(f"[AGENT]   ← {observation_str[:120]}...")
+            # ── Verification: confirm the step actually did what was intended ──
+            verify_note = ""
+            if expect and not failed:
+                tool = ToolRegistry.get(action)
+                category = getattr(tool, "category", "") if tool else ""
+                # Verify world-changing actions (or whenever the model asked us to).
+                if category in self._WORLD_CHANGING or action != "verify_screen":
+                    verdict = ToolRegistry.execute("verify_screen", expect=expect)
+                    verify_note = f"\n[VERIFY expect='{expect}'] {verdict}"
+                    if str(verdict).lstrip().upper().startswith("NOT VERIFIED"):
+                        failed = True
 
-            # Record to scratchpad
-            self.scratchpad.append({
-                "step": self.step + 1,
-                "thought": thought,
-                "action": action,
-                "action_input": action_input,
-                "observation": observation_str
-            })
+            print(f"[AGENT]   ← {observation_str[:120]}...{' [UNVERIFIED]' if failed and verify_note else ''}")
+
+            self._record(action, action_input, thought, observation_str + verify_note)
+
+            # ── Track progress vs. being stuck ──
+            if failed:
+                self._failures += 1
+            else:
+                self._failures = 0
+
+            # When genuinely stuck, ask the user instead of guessing randomly.
+            if self._failures >= self.STUCK_THRESHOLD:
+                answer = self._escalate(
+                    f"I've tried a few approaches for: '{self.goal}', but I'm stuck. "
+                    f"The latest issue: {observation_str[:200]}. How would you like me to proceed?")
+                if answer is None:
+                    return self._blocked_summary(
+                        f"I tried several approaches but could not get past: {observation_str[:200]}")
+                self._record("ask_user", {}, "Escalated after repeated failures.",
+                             f"USER ANSWERED: {answer}")
+                self._failures = 0
 
             # Progress update to user (every 4 steps)
             if self.speak_fn and (self.step + 1) % 4 == 0:
@@ -114,6 +197,47 @@ class AgentLoop:
 
         # Hit max steps — force a summary
         return self._force_summarize()
+
+    def _record(self, action: str, action_input: dict, thought: str, observation: str):
+        self.scratchpad.append({
+            "step": self.step + 1,
+            "thought": thought,
+            "action": action,
+            "action_input": action_input,
+            "observation": str(observation)[:3000],
+        })
+
+    def _escalate(self, question: str) -> Optional[str]:
+        """Ask the user for guidance. Returns their answer, or None if there is
+        no channel to reach them (so the caller can stop cleanly instead of
+        doing random things)."""
+        if self.cancelled:
+            return None
+        self._escalations += 1
+        print(f"[AGENT] Escalating to user: {question}")
+        # Prefer an explicitly injected channel.
+        if self.ask_fn:
+            try:
+                return self.ask_fn(question)
+            except Exception as e:
+                print(f"[AGENT] ask_fn failed: {e}")
+                return None
+        # Fall back to the background human-in-the-loop channel if available.
+        try:
+            from agents.background import BackgroundManager
+            if getattr(BackgroundManager, "_notify_fn", None):
+                return BackgroundManager.request_input(question)
+        except Exception as e:
+            print(f"[AGENT] background ask failed: {e}")
+        return None
+
+    def _blocked_summary(self, reason: str) -> str:
+        """Honest stop: explain what was tried and what is needed, never pretend."""
+        tried = "; ".join(
+            f"{e['action']}" for e in self.scratchpad[-5:]) or "no actions yet"
+        return (f"I couldn't finish this on my own because {reason}. "
+                f"Here's what I tried: {tried}. "
+                f"Tell me how you'd like me to proceed and I'll continue.")
 
     def _build_user_prompt(self, memories: str) -> str:
         """Build the user-facing prompt with goal, memories, and scratchpad."""
@@ -141,6 +265,17 @@ class AgentLoop:
 
         if memories:
             parts.append(f"\nRELEVANT MEMORIES:\n{memories}")
+
+        # Show the agent its own living plan so it keeps/updates one coherent
+        # task graph rather than re-deriving steps every turn.
+        if self.plan:
+            icon = {"done": "✅", "in_progress": "▶", "todo": "⏳",
+                    "failed": "❌", "blocked": "⛔"}
+            plan_lines = "\n".join(
+                f"  {icon.get(str(s.get('status', 'todo')).lower(), '•')} {s.get('step', '')}"
+                for s in self.plan if isinstance(s, dict))
+            parts.append(f"\nCURRENT PLAN (update this each step; insert new steps "
+                         f"when reality changes):\n{plan_lines}")
 
         if self.scratchpad:
             parts.append("\nPREVIOUS STEPS:")

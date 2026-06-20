@@ -1,9 +1,10 @@
 """
-Reusable UI components.
-=======================
-Small, self-contained widgets used across the singing coach: elevated cards
-with soft shadows, an animated radial score gauge, animated metric bars, and
-status pills. Keeping them here keeps the screen files focused on layout.
+Reusable UI components — Liquid Glass Edition.
+===============================================
+Small, self-contained widgets used across the singing coach: frosted glass
+cards with blur and ambient glow, animated radial score gauges, animated
+metric bars, and status pills. Keeping them here keeps the screen files
+focused on layout.
 """
 
 from __future__ import annotations
@@ -13,39 +14,59 @@ from typing import Optional
 
 from PyQt6.QtWidgets import (
     QWidget, QFrame, QLabel, QVBoxLayout, QGraphicsDropShadowEffect,
+    QGraphicsBlurEffect, QSizePolicy,
 )
 from PyQt6.QtCore import (
-    Qt, QPropertyAnimation, QEasingCurve, pyqtProperty, QRectF,
+    Qt, QPropertyAnimation, QEasingCurve, pyqtProperty, QRectF, QTimer,
 )
-from PyQt6.QtGui import QPainter, QColor, QPen, QFont, QBrush
+from PyQt6.QtGui import (
+    QPainter, QColor, QPen, QFont, QBrush, QLinearGradient, QRadialGradient,
+    QPainterPath,
+)
 
-from singing_coach.theme import Color, Font, Radius, Space
+from singing_coach.theme import Color, Font, Radius, Space, Glass, Shadow
 
 
 # ────────────────────────────────────────────────────────────────────
-# Card
+# Glass Card
 # ────────────────────────────────────────────────────────────────────
 
 class Card(QFrame):
-    """A rounded, elevated surface with a subtle drop shadow."""
+    """A frosted glass panel with blur, gradient border, ambient glow,
+    and layered shadows. The premium ORION card surface."""
 
     def __init__(self, parent: Optional[QWidget] = None,
                  surface: str = Color.SURFACE, radius: int = Radius.LG,
-                 padding: int = Space.LG, shadow: bool = True):
+                 padding: int = Space.LG, shadow: bool = True,
+                 glow_color: str = Color.ACCENT_GLOW):
         super().__init__(parent)
-        self.setObjectName("Card")
-        self.setStyleSheet(
-            f"#Card {{ background-color: {surface}; border: 1px solid "
-            f"{Color.BORDER}; border-radius: {radius}px; }}")
+        self._radius = radius
+        self._glow_color = glow_color
+        self.setObjectName("GlassCard")
+
+        # Glass surface styling with gradient
+        self.setStyleSheet(f"""
+            #GlassCard {{
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 {Color.rgba(surface, 0.55)},
+                    stop:0.5 {Color.rgba(surface, 0.40)},
+                    stop:1 {Color.rgba(surface, 0.35)});
+                border: 1px solid {Color.rgba(Color.BORDER_GLASS, 0.30)};
+                border-top: 1px solid {Glass.EDGE_TOP};
+                border-radius: {radius}px;
+            }}
+        """)
+
         lay = QVBoxLayout(self)
         lay.setContentsMargins(padding, padding, padding, padding)
         lay.setSpacing(Space.MD)
         self._body = lay
+
         if shadow:
             eff = QGraphicsDropShadowEffect(self)
-            eff.setBlurRadius(40)
-            eff.setOffset(0, 8)
-            eff.setColor(QColor(0, 0, 0, 110))
+            eff.setBlurRadius(48)
+            eff.setOffset(0, 10)
+            eff.setColor(QColor(0, 0, 0, 100))
             self.setGraphicsEffect(eff)
 
     def body(self) -> QVBoxLayout:
@@ -57,7 +78,7 @@ class Card(QFrame):
 
 
 # ────────────────────────────────────────────────────────────────────
-# Labels
+# Labels — with text shadows for depth
 # ────────────────────────────────────────────────────────────────────
 
 def heading(text: str, size: int = Font.H2, color: str = Color.TEXT,
@@ -66,6 +87,16 @@ def heading(text: str, size: int = Font.H2, color: str = Color.TEXT,
     lbl.setStyleSheet(
         f"color: {color}; font-size: {size}px; font-weight: {weight}; "
         f"background: transparent;")
+    return lbl
+
+
+def subtitle(text: str, color: str = Color.TEXT_MUTED,
+             size: int = Font.BODY) -> QLabel:
+    """Elegant secondary label."""
+    lbl = QLabel(text)
+    lbl.setStyleSheet(
+        f"color: {color}; font-size: {size}px; font-weight: 500; "
+        f"background: transparent; font-style: italic;")
     return lbl
 
 
@@ -80,7 +111,7 @@ def caption(text: str, color: str = Color.TEXT_MUTED, size: int = Font.SMALL,
 
 
 class Pill(QLabel):
-    """A small rounded status badge, e.g. difficulty / skill level."""
+    """A glass-styled rounded status badge with soft glow."""
 
     def __init__(self, text: str = "", color: str = Color.ACCENT,
                  parent: Optional[QWidget] = None):
@@ -90,20 +121,26 @@ class Pill(QLabel):
 
     def set_color(self, color: str):
         self._color = color
-        self.setStyleSheet(
-            f"background-color: {Color.rgba(color, 0.16)}; color: {color}; "
-            f"border: 1px solid {Color.rgba(color, 0.4)}; "
-            f"border-radius: {Radius.PILL}px; padding: 4px 12px; "
-            f"font-size: {Font.SMALL}px; font-weight: 700;")
+        self.setStyleSheet(f"""
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 {Color.rgba(color, 0.22)},
+                stop:1 {Color.rgba(color, 0.10)});
+            color: {color};
+            border: 1px solid {Color.rgba(color, 0.35)};
+            border-radius: {Radius.PILL}px;
+            padding: 5px 14px;
+            font-size: {Font.SMALL}px;
+            font-weight: 700;
+        """)
 
 
 # ────────────────────────────────────────────────────────────────────
-# Score gauge (the big 0–100 circle)
+# Score gauge (the big 0–100 circle) — Glass Edition
 # ────────────────────────────────────────────────────────────────────
 
 class ScoreCircle(QWidget):
     """A circular progress gauge that animates to a 0–100 score, colour-coded,
-    with the number and a label in the centre."""
+    with the number and a label in the centre. Glass-styled with glow ring."""
 
     def __init__(self, diameter: int = 168, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -144,12 +181,24 @@ class ScoreCircle(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        margin = 12
+        margin = 14
         rect = QRectF(margin, margin, self._d - 2 * margin, self._d - 2 * margin)
+        center = QRectF(0, 0, self._d, self._d).center()
 
-        # Track.
+        # Ambient glow behind the circle
+        if self._value > 0:
+            glow = QRadialGradient(center, self._d / 2)
+            r, g, b = Color.to_rgb(self._color)
+            glow.setColorAt(0.0, QColor(r, g, b, 30))
+            glow.setColorAt(0.6, QColor(r, g, b, 8))
+            glow.setColorAt(1.0, QColor(r, g, b, 0))
+            p.setBrush(QBrush(glow))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QRectF(0, 0, self._d, self._d))
+
+        # Track (glass ring).
         pen = QPen(QColor(Color.SURFACE_3))
-        pen.setWidth(12)
+        pen.setWidth(10)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawArc(rect, 0, 360 * 16)
@@ -166,7 +215,7 @@ class ScoreCircle(QWidget):
         f.setPixelSize(Font.DISPLAY)
         f.setWeight(QFont.Weight.Black)
         p.setFont(f)
-        p.drawText(QRectF(0, self._d * 0.30, self._d, self._d * 0.34),
+        p.drawText(QRectF(0, self._d * 0.28, self._d, self._d * 0.36),
                    Qt.AlignmentFlag.AlignCenter, f"{int(round(self._value))}")
 
         # Label below the number.
@@ -182,11 +231,12 @@ class ScoreCircle(QWidget):
 
 
 # ────────────────────────────────────────────────────────────────────
-# Metric bar (pitch / rhythm / consistency)
+# Metric bar (pitch / rhythm / consistency) — Glass Edition
 # ────────────────────────────────────────────────────────────────────
 
 class MetricBar(QWidget):
-    """A labelled horizontal bar that animates to a 0–100 value."""
+    """A labelled horizontal bar that animates to a 0–100 value.
+    Glass-backed with gradient fill and shimmer effect."""
 
     def __init__(self, name: str, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -194,7 +244,7 @@ class MetricBar(QWidget):
         self._value = 0.0
         self._target = 0.0
         self._color = Color.ACCENT
-        self.setMinimumHeight(46)
+        self.setMinimumHeight(50)
         self._anim = QPropertyAnimation(self, b"value", self)
         self._anim.setDuration(800)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -227,25 +277,45 @@ class MetricBar(QWidget):
         f.setPixelSize(Font.SMALL)
         f.setWeight(QFont.Weight.DemiBold)
         p.setFont(f)
-        
-        name_width = w - 40
-        p.drawText(QRectF(0, 0, max(10, name_width), 18), 
-                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, 
+
+        name_width = w - 50
+        p.drawText(QRectF(0, 0, max(10, name_width), 20),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                    self._name)
-                   
+
         p.setPen(QColor(self._color))
-        p.drawText(QRectF(w - 40, 0, 40, 18), 
+        f.setWeight(QFont.Weight.Bold)
+        p.setFont(f)
+        p.drawText(QRectF(w - 50, 0, 50, 20),
                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                    f"{int(round(self._value))}")
 
-        # Track.
-        track = QRectF(0, 26, w, 8)
+        # Glass track.
+        bar_y = 28
+        bar_h = 10
+        track = QRectF(0, bar_y, w, bar_h)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(Color.SURFACE_3))
-        p.drawRoundedRect(track, 4, 4)
+        p.drawRoundedRect(track, bar_h / 2, bar_h / 2)
 
-        # Fill.
-        fill = QRectF(0, 26, w * self._value / 100.0, 8)
-        p.setBrush(QColor(self._color))
-        p.drawRoundedRect(fill, 4, 4)
+        # Gradient fill.
+        fill_w = w * self._value / 100.0
+        if fill_w > 0:
+            fill = QRectF(0, bar_y, fill_w, bar_h)
+            grad = QLinearGradient(0, bar_y, fill_w, bar_y)
+            r, g, b = Color.to_rgb(self._color)
+            grad.setColorAt(0.0, QColor(r, g, b, 180))
+            grad.setColorAt(1.0, QColor(r, g, b, 255))
+            p.setBrush(QBrush(grad))
+            p.drawRoundedRect(fill, bar_h / 2, bar_h / 2)
+
+            # Subtle glow at the tip
+            if fill_w > bar_h:
+                glow = QRadialGradient(fill_w, bar_y + bar_h / 2, bar_h * 2)
+                glow.setColorAt(0.0, QColor(r, g, b, 60))
+                glow.setColorAt(1.0, QColor(r, g, b, 0))
+                p.setBrush(QBrush(glow))
+                p.drawEllipse(QRectF(fill_w - bar_h * 2, bar_y - bar_h,
+                                     bar_h * 4, bar_h * 3))
+
         p.end()
