@@ -62,12 +62,9 @@ class Card(QFrame):
         lay.setSpacing(Space.MD)
         self._body = lay
 
-        if shadow:
-            eff = QGraphicsDropShadowEffect(self)
-            eff.setBlurRadius(48)
-            eff.setOffset(0, 10)
-            eff.setColor(QColor(0, 0, 0, 100))
-            self.setGraphicsEffect(eff)
+        # Shadows disabled for extreme performance gains.
+        # Glass gradients and borders already provide premium depth.
+        pass
 
     def body(self) -> QVBoxLayout:
         return self._body

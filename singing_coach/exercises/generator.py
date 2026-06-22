@@ -158,6 +158,8 @@ class ExerciseGenerator:
             exercise.instruction = f"Sing this {count}-note pattern as prep for a real song."
         elif mode == TrainingMode.SONG_PHRASE:
             exercise = self._song_phrase(difficulty)
+        elif mode == TrainingMode.EAR_TRAINING:
+            exercise = self._ear_training(difficulty)
         else:
             exercise = self.generate(difficulty)
         exercise.training_mode = mode.value
@@ -220,6 +222,27 @@ class ExerciseGenerator:
             tolerance_cents=_PROFILES[difficulty]["tol"],
             tags=["drill", "custom"],
             training_mode=TrainingMode.SEQUENCE.value,
+        )
+
+    def custom_melody_drill(self, midi_notes: List[int],
+                            difficulty: Difficulty) -> Exercise:
+        """Create a melody exercise from user-specified MIDI note numbers.
+        Used by the Melody Mimic UI when the user types custom notes."""
+        beat = 60.0 / _PROFILES[difficulty]["bpm"]
+        events, t = [], 0.0
+        for midi in midi_notes:
+            events.append(NoteEvent(midi, t, beat))
+            t += beat
+        names = " → ".join(notes.midi_to_note_name(m) for m in midi_notes)
+        return Exercise(
+            type=ExerciseType.MELODY,
+            title=f"Custom Melody: {names}",
+            instruction=f"Listen, then sing this custom melody: {names}",
+            events=events, difficulty=difficulty,
+            tempo_bpm=_PROFILES[difficulty]["bpm"],
+            tolerance_cents=_PROFILES[difficulty]["tol"],
+            tags=["melody", "custom"],
+            training_mode=TrainingMode.MELODY_MIMIC.value,
         )
 
     # -- builders ---------------------------------------------------------
@@ -287,6 +310,35 @@ class ExerciseGenerator:
             events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
             tolerance_cents=p["tol"], tags=["interval", name.lower()],
             training_mode=TrainingMode.INTERVAL_REPEAT.value,
+        )
+
+    def _ear_training(self, difficulty: Difficulty) -> Exercise:
+        """Generate an interval exercise for ear training — the title and
+        instruction deliberately do NOT reveal the interval name. The correct
+        answer is stored in `identified_interval` so the UI can quiz the user."""
+        p = _PROFILES[difficulty]
+        pool = INTERVALS_EASY[:]
+        if difficulty.level >= 2:
+            pool += INTERVALS_MED
+        if difficulty.level >= 3:
+            pool += INTERVALS_HARD
+        name, semis = self._rng.choice(pool)
+        root = self._pick_root(semis)
+        beat = 60.0 / p["bpm"]
+        events = [
+            NoteEvent(root, 0.0, beat),
+            NoteEvent(root + semis, beat, beat),
+            NoteEvent(root, 2 * beat, beat),
+        ]
+        return Exercise(
+            type=ExerciseType.INTERVAL,
+            title="Ear Training",
+            instruction="Listen to the interval. Can you identify it?",
+            events=events, difficulty=difficulty, tempo_bpm=p["bpm"],
+            tolerance_cents=p["tol"],
+            tags=["interval", name.lower()],
+            training_mode=TrainingMode.EAR_TRAINING.value,
+            identified_interval=name,
         )
 
     def _melody(self, difficulty: Difficulty) -> Exercise:

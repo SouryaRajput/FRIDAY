@@ -159,7 +159,8 @@ class SongProcessor(QThread):
             timeline = import_midi(filepath)
             
             # Convert to exercise
-            exercise = timeline_to_exercise(timeline, ExerciseType.SONG_PHRASE)
+            exercise = timeline_to_exercise(timeline)
+            exercise.type = ExerciseType.SONG_PHRASE
             
             filename = os.path.basename(filepath)
             exercise.title = filename.replace("-", " ").replace("_", " ").replace(".mid", "").replace(".midi", "").title()

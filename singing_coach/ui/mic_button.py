@@ -103,12 +103,7 @@ class MicButton(QWidget):
         self._press_t = 0.0              # smooth press transition 0–1
         self._prev_levels: list[float] = [0.0] * self._AMP_BARS
 
-        # Shadow effect for depth
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(40)
-        shadow.setOffset(0, 8)
-        shadow.setColor(QColor(0, 0, 0, 90))
-        self.setGraphicsEffect(shadow)
+        # Shadow intentionally removed for extreme performance gains.
 
         # Animation timer — 60 fps
         self._timer = QTimer(self)

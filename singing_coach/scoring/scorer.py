@@ -435,7 +435,8 @@ class ModeScorer:
             overall = _blend(components, {
                 "pitch": .55, "landing": .20, "stability": .15, "reaction": .10})
         elif mode in (TrainingMode.INTERVAL_REPEAT,
-                       TrainingMode.INTERVAL_IDENTIFY):
+                       TrainingMode.INTERVAL_IDENTIFY,
+                       TrainingMode.EAR_TRAINING):
             interval = _interval_score(event_results)
             components = {
                 "absolute_pitch": base.pitch,
@@ -443,7 +444,8 @@ class ModeScorer:
                 "timing": base.rhythm,
                 "completion": completion,
             }
-            if mode == TrainingMode.INTERVAL_IDENTIFY:
+            if mode in (TrainingMode.INTERVAL_IDENTIFY,
+                        TrainingMode.EAR_TRAINING):
                 expected = next(
                     (tag for tag in exercise.tags if tag not in ("interval",)),
                     "")

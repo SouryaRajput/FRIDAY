@@ -29,7 +29,7 @@ import numpy as np
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QSizePolicy,
-    QComboBox, QStackedWidget, QScrollArea, QFrame,
+    QComboBox, QStackedWidget, QScrollArea, QFrame, QLineEdit,
 )
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QObject
 
@@ -388,6 +388,35 @@ class SingingCoachWindow(QWidget):
             f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; background: transparent;")
         b.addWidget(self.exercise_instruction)
 
+        # --- Custom melody input (shown only for MELODY_MIMIC) ---
+        self.custom_melody_row = QWidget()
+        cm_lay = QHBoxLayout(self.custom_melody_row)
+        cm_lay.setContentsMargins(0, 0, 0, 0)
+        cm_lay.setSpacing(Space.SM)
+        cm_lbl = QLabel("Custom Notes:")
+        cm_lbl.setStyleSheet(
+            f"color: {Color.TEXT_MUTED}; font-size: {Font.SMALL}px; "
+            f"font-weight: 600; background: transparent;")
+        cm_lay.addWidget(cm_lbl)
+        self.custom_notes_input = QLineEdit()
+        self.custom_notes_input.setPlaceholderText("e.g. C4 E4 G4 C5")
+        self.custom_notes_input.setStyleSheet(f"""
+            QLineEdit {{
+                background: {Color.SURFACE_2}; color: {Color.TEXT};
+                border: 1px solid {Color.BORDER}; border-radius: {Radius.MD}px;
+                padding: 8px 12px; font-size: {Font.BODY}px;
+            }}
+            QLineEdit:focus {{ border-color: {Color.ACCENT}; }}
+        """)
+        cm_lay.addWidget(self.custom_notes_input, stretch=1)
+        cm_btn = QPushButton("Load Melody")
+        cm_btn.setStyleSheet(ghost_button_qss())
+        cm_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cm_btn.clicked.connect(self._on_custom_melody)
+        cm_lay.addWidget(cm_btn)
+        self.custom_melody_row.hide()
+        b.addWidget(self.custom_melody_row)
+
         # --- Buttons ---
         ex_row = QHBoxLayout()
         self.example_btn = QPushButton("▶  Hear Example")
@@ -488,6 +517,53 @@ class SingingCoachWindow(QWidget):
         self.results = ResultsCard()
         col.addWidget(self.results)
 
+        # --- Ear Training quiz panel (shown only for EAR_TRAINING) ---
+        self.ear_training_panel = Card(surface=Color.SURFACE)
+        et_body = self.ear_training_panel.body()
+        et_title = QLabel("👂  What interval was that?")
+        et_title.setStyleSheet(
+            f"color: {Color.TEXT}; font-size: {Font.H3}px; "
+            f"font-weight: 700; background: transparent;")
+        et_body.addWidget(et_title)
+        et_grid = QGridLayout()
+        et_grid.setSpacing(Space.SM)
+        _interval_choices = [
+            "Minor 2nd", "Major 2nd", "Minor 3rd", "Major 3rd",
+            "Perfect 4th", "Tritone", "Perfect 5th", "Minor 6th",
+            "Major 6th", "Minor 7th", "Major 7th", "Octave",
+        ]
+        self._ear_btns = []
+        for idx, choice in enumerate(_interval_choices):
+            btn = QPushButton(choice)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(f"""
+                QPushButton {{
+                    background: {Color.SURFACE_2}; color: {Color.TEXT};
+                    font-weight: 600; border-radius: {Radius.MD}px;
+                    padding: 10px 8px; border: 1px solid {Color.BORDER};
+                    font-size: {Font.SMALL}px;
+                }}
+                QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.2)}; }}
+            """)
+            btn.clicked.connect(lambda checked, c=choice: self._on_ear_answer(c))
+            et_grid.addWidget(btn, idx // 4, idx % 4)
+            self._ear_btns.append(btn)
+        et_body.addLayout(et_grid)
+        self.ear_result_label = QLabel("")
+        self.ear_result_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.ear_result_label.setStyleSheet(
+            f"font-size: {Font.H3}px; font-weight: 800; background: transparent;")
+        self.ear_result_label.hide()
+        et_body.addWidget(self.ear_result_label)
+        self.ear_sing_btn = QPushButton("🎤  Sing it now")
+        self.ear_sing_btn.setStyleSheet(primary_button_qss())
+        self.ear_sing_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ear_sing_btn.clicked.connect(self._on_ear_sing)
+        self.ear_sing_btn.hide()
+        et_body.addWidget(self.ear_sing_btn)
+        self.ear_training_panel.hide()
+        col.addWidget(self.ear_training_panel)
+
         self.coaching = CoachingCard()
         self.coaching.practise.connect(self._on_practise_drill)
         col.addWidget(self.coaching, stretch=1)
@@ -547,6 +623,33 @@ class SingingCoachWindow(QWidget):
         self._show_goal(exercise)
         self._set_state(MicState.IDLE)
 
+        # Show/hide custom melody input for MELODY_MIMIC mode.
+        if hasattr(self, 'custom_melody_row'):
+            if mode == TrainingMode.MELODY_MIMIC.value:
+                self.custom_melody_row.show()
+            else:
+                self.custom_melody_row.hide()
+
+        # Show/hide ear training quiz panel for EAR_TRAINING mode.
+        if hasattr(self, 'ear_training_panel'):
+            if mode == TrainingMode.EAR_TRAINING.value:
+                self.ear_training_panel.show()
+                self.ear_result_label.hide()
+                self.ear_sing_btn.hide()
+                for btn in self._ear_btns:
+                    btn.setEnabled(True)
+                    btn.setStyleSheet(f"""
+                        QPushButton {{
+                            background: {Color.SURFACE_2}; color: {Color.TEXT};
+                            font-weight: 600; border-radius: {Radius.MD}px;
+                            padding: 10px 8px; border: 1px solid {Color.BORDER};
+                            font-size: {Font.SMALL}px;
+                        }}
+                        QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.2)}; }}
+                    """)
+            else:
+                self.ear_training_panel.hide()
+
     def _show_goal(self, exercise: Exercise) -> None:
         """Populate the coaching panel with a pre-attempt goal so it is never
         blank, even before the first note is sung."""
@@ -603,6 +706,76 @@ class SingingCoachWindow(QWidget):
             training_mode=TrainingMode.PITCH_MATCH.value,
         )
         self._load_exercise(ex)
+
+    def _on_custom_melody(self):
+        """Parse custom note names from the input field and generate a melody exercise."""
+        text = self.custom_notes_input.text().strip()
+        if not text:
+            return
+        from singing_coach.pitch.notes import note_name_to_midi
+        tokens = [t.strip() for t in text.replace(',', ' ').split() if t.strip()]
+        try:
+            midi_list = [note_name_to_midi(t) for t in tokens]
+        except ValueError:
+            self.state_label.setText("Invalid note names — use e.g. C4 E4 G4")
+            return
+        if len(midi_list) < 2:
+            self.state_label.setText("Enter at least 2 notes")
+            return
+        ex = self.generator.custom_melody_drill(midi_list, self.profile.difficulty_enum)
+        self._load_exercise(ex)
+
+    def _on_ear_answer(self, answer: str):
+        """Handle the user's interval guess in Ear Training mode."""
+        if not self.current_exercise:
+            return
+        correct = self.current_exercise.identified_interval
+        is_correct = (answer.lower() == correct.lower())
+
+        # Update the exercise's identified_interval to the user's answer so
+        # the scorer can compare.
+        self.current_exercise.identified_interval = answer
+
+        if is_correct:
+            self.ear_result_label.setText(f"✅  Correct! It was a {correct}.")
+            self.ear_result_label.setStyleSheet(
+                f"color: {Color.SUCCESS}; font-size: {Font.H3}px; "
+                f"font-weight: 800; background: transparent;")
+        else:
+            self.ear_result_label.setText(
+                f"❌  Not quite — it was a {correct}. You said {answer}.")
+            self.ear_result_label.setStyleSheet(
+                f"color: {Color.DANGER}; font-size: {Font.H3}px; "
+                f"font-weight: 800; background: transparent;")
+
+        self.ear_result_label.show()
+        self.ear_sing_btn.show()
+
+        # Disable all answer buttons and highlight the correct one.
+        for btn in self._ear_btns:
+            if btn.text().lower() == correct.lower():
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background: {Color.SUCCESS}; color: #FFF;
+                        font-weight: 800; border-radius: {Radius.MD}px;
+                        padding: 10px 8px; border: none;
+                        font-size: {Font.SMALL}px;
+                    }}
+                """)
+            elif btn.text().lower() == answer.lower() and not is_correct:
+                btn.setStyleSheet(f"""
+                    QPushButton {{
+                        background: {Color.DANGER}; color: #FFF;
+                        font-weight: 800; border-radius: {Radius.MD}px;
+                        padding: 10px 8px; border: none;
+                        font-size: {Font.SMALL}px;
+                    }}
+                """)
+            btn.setEnabled(False)
+
+    def _on_ear_sing(self):
+        """After answering the ear training quiz, let the user sing the interval."""
+        self._start_count_in()
 
     def _mode_changed(self):
         if not hasattr(self, "mode_combo"):
@@ -669,8 +842,13 @@ class SingingCoachWindow(QWidget):
             self.state_label.setText("Try gliding upward.")
         elif phase == 3:
             self.state_label.setText("Your turn.")
-            # Automatically start recording after the final phase
-            QTimer.singleShot(800, self._start_count_in)
+            # For ear training, don't auto-record — let user answer first.
+            if (self.current_exercise and
+                    self.current_exercise.training_mode == TrainingMode.EAR_TRAINING.value):
+                self.state_label.setText("Now identify the interval above ↑")
+            else:
+                # Automatically start recording after the final phase
+                QTimer.singleShot(800, self._start_count_in)
 
     def _on_example_finished(self):
         self.example_btn.setText("▶  Hear Example")

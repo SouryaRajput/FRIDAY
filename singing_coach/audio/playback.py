@@ -63,30 +63,99 @@ def _amp_envelope(n: int, sr: int, attack=0.055, release=0.12) -> np.ndarray:
 
 def render_note(f0: float, duration: float, sr: int = SR,
                 vibrato: bool = True, style: str = "Human Vocal Ah") -> np.ndarray:
-    """Render a single sung or played note at f0 for `duration` seconds.
-    Uses a clean, pleasant additive synthesis model to prevent harsh distortion."""
+    """Render a single sung or played note at *f0* for *duration* seconds.
+
+    Vocal styles use a source-filter (formant) model with natural micro-
+    variations (jitter, shimmer, aspiration noise) for a warm, human-like
+    singing voice.  Non-vocal styles fall back to clean additive synthesis.
+    """
     n = max(1, int(duration * sr))
     t = np.arange(n) / sr
-    
-    # Base phase with optional vibrato
-    phase = 2.0 * np.pi * f0 * t
+    rng = np.random.default_rng()
+
+    # ── vibrato + jitter (shared by vocal styles) ───────────────────
+    inst_f0 = np.full(n, f0, dtype=np.float64)
     if vibrato and duration > 0.6:
-        vib_depth = 0.012 * f0  # Subtle pitch modulation
-        fade = np.clip((t - 0.25) / 0.25, 0.0, 1.0)
-        phase += fade * (vib_depth / f0) * np.sin(2.0 * np.pi * 5.4 * t)
-        
-    # Clean additive synthesis (3-4 harmonics for a smooth vocal/organ timbre)
-    wave = np.sin(phase)                    # Fundamental (100%)
-    wave += 0.40 * np.sin(2.0 * phase)      # 2nd harmonic (adds body)
-    wave += 0.15 * np.sin(3.0 * phase)      # 3rd harmonic (adds presence)
-    wave += 0.05 * np.sin(4.0 * phase)      # 4th harmonic
-    
-    # Smooth amplitude envelope to prevent clicks
-    wave *= _amp_envelope(n, sr, attack=0.08, release=0.15)
-    
+        vib_depth = 0.015 * f0            # ≈ ±25 cents — natural singer
+        vib_rate = 5.2 + rng.uniform(-0.3, 0.3)  # slight rate variation
+        fade = np.clip((t - 0.20) / 0.30, 0.0, 1.0)
+        inst_f0 += fade * vib_depth * np.sin(2.0 * np.pi * vib_rate * t)
+
+    # ── select formant table for vocal styles ───────────────────────
+    _VOCAL_MAP = {
+        "Human Vocal Ah": VOWEL_AH,
+        "Human Vocal Oo": VOWEL_OO,
+        "Human Vocal Ee": VOWEL_EE,
+        "Warm Male Voice": VOWEL_AH,
+        "Warm Female Voice": VOWEL_EE,
+    }
+    formants = _VOCAL_MAP.get(style)
+
+    if formants is not None and _SCIPY:
+        # ── pitch jitter: subtle random micro-variations (~0.3%) ────
+        jitter = rng.normal(0.0, 0.003 * f0, n)
+        # Low-pass the jitter so it's smooth, not noisy
+        from scipy.signal import butter
+        b_lp, a_lp = butter(2, 12.0 / (sr / 2), btype='low')
+        jitter = lfilter(b_lp, a_lp, jitter)
+        inst_f0_jittered = inst_f0 + jitter
+
+        # ── SOURCE: band-limited pulse train with glottal tilt ──────
+        phase = np.cumsum(2.0 * np.pi * inst_f0_jittered / sr)
+        nyquist = sr / 2.0
+        # Limit harmonics (cap at 80 for performance + naturalness)
+        n_harm = min(80, max(1, int(nyquist / f0)))
+
+        source = np.zeros(n, dtype=np.float64)
+        for h in range(1, n_harm + 1):
+            # Steeper glottal tilt: ~−16 dB/oct (h^1.4) sounds warmer
+            amp = 1.0 / (h ** 1.4)
+            source += amp * np.sin(h * phase)
+
+        # ── FILTER: formant resonators ──────────────────────────────
+        wave = np.zeros(n, dtype=np.float64)
+        for centre_freq, bandwidth, gain in formants:
+            R = np.exp(-np.pi * bandwidth / sr)
+            theta = 2.0 * np.pi * centre_freq / sr
+            b_coeff = np.array([1.0 - R * R])
+            a_coeff = np.array([1.0, -2.0 * R * np.cos(theta), R * R])
+            wave += gain * lfilter(b_coeff, a_coeff, source)
+
+        # ── aspiration noise filtered through formants ──────────────
+        breath_noise = rng.standard_normal(n) * 0.08
+        breath_filtered = np.zeros(n, dtype=np.float64)
+        for centre_freq, bandwidth, gain in formants[:2]:  # first 2 formants
+            R = np.exp(-np.pi * (bandwidth * 2.5) / sr)  # wider bandwidth
+            theta = 2.0 * np.pi * centre_freq / sr
+            b_coeff = np.array([1.0 - R * R])
+            a_coeff = np.array([1.0, -2.0 * R * np.cos(theta), R * R])
+            breath_filtered += gain * 0.15 * lfilter(b_coeff, a_coeff, breath_noise)
+        # Fade breath in gently (more at onset, less during sustain)
+        breath_env = 0.4 * np.exp(-t * 3.0) + 0.08
+        wave += breath_filtered * breath_env
+
+        # ── amplitude shimmer: ±3% random amplitude fluctuation ─────
+        shimmer = 1.0 + rng.normal(0.0, 0.03, n)
+        shimmer = lfilter(b_lp, a_lp, shimmer)  # smooth it
+        wave *= shimmer
+
+        # ── sub-harmonic warmth (very subtle octave-below) ──────────
+        sub_phase = np.cumsum(2.0 * np.pi * (inst_f0_jittered * 0.5) / sr)
+        wave += 0.04 * np.sin(sub_phase)
+
+    else:
+        # ── fallback: clean additive synthesis for Piano/Synth/Sine ─
+        phase = np.cumsum(2.0 * np.pi * inst_f0 / sr)
+        wave = np.sin(phase)
+        wave += 0.40 * np.sin(2.0 * phase)
+        wave += 0.15 * np.sin(3.0 * phase)
+        wave += 0.05 * np.sin(4.0 * phase)
+
+    # ── amplitude envelope & normalisation ──────────────────────────
+    wave *= _amp_envelope(n, sr, attack=0.065, release=0.15)
     m = np.max(np.abs(wave))
     if m > 0:
-        wave /= m
+        wave *= 0.85 / m  # leave headroom
     return wave.astype(np.float32)
 
 

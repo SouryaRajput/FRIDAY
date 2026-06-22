@@ -17,6 +17,7 @@ SKILL_FOR_MODE = {
     TrainingMode.SINGLE_NOTE: "pitch_targeting",
     TrainingMode.INTERVAL_REPEAT: "interval_singing",
     TrainingMode.INTERVAL_IDENTIFY: "interval_recognition",
+    TrainingMode.EAR_TRAINING: "interval_recognition",
     TrainingMode.SUSTAIN: "stability",
     TrainingMode.SEQUENCE: "phrase_memory",
     TrainingMode.SCALE: "rhythm",

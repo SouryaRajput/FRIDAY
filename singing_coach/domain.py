@@ -20,6 +20,7 @@ class TrainingMode(str, Enum):
     MELODY_MIMIC = "melody_mimic"
     SONG_PHRASE = "song_phrase"
     SONG_PREP = "song_prep"
+    EAR_TRAINING = "ear_training"
 
 
 class TimelineEventType(str, Enum):

@@ -11,7 +11,7 @@ import sqlite3
 import time
 
 load_dotenv()
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "REDACTED_GOOGLE_API_KEY")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
 def build_chapter_map(doc):
     toc = doc.get_toc()

@@ -345,12 +345,7 @@ class LargeTuner(QWidget):
         )
         action_lay.addWidget(self.action_lbl)
 
-        # Shadow on capsule
-        cap_shadow = QGraphicsDropShadowEffect(action_container)
-        cap_shadow.setBlurRadius(24)
-        cap_shadow.setOffset(0, 4)
-        cap_shadow.setColor(QColor(0, 0, 0, 60))
-        action_container.setGraphicsEffect(cap_shadow)
+        # Shadow intentionally removed to prevent 60FPS repaint lag
 
         layout.addWidget(action_container, 0, Qt.AlignmentFlag.AlignCenter)
         layout.addSpacing(Space.MD)
@@ -372,11 +367,6 @@ class LargeTuner(QWidget):
                 border-radius: {Radius.LG}px;
             }}
         """)
-        stats_shadow = QGraphicsDropShadowEffect(stats_panel)
-        stats_shadow.setBlurRadius(32)
-        stats_shadow.setOffset(0, 6)
-        stats_shadow.setColor(QColor(0, 0, 0, 70))
-        stats_panel.setGraphicsEffect(stats_shadow)
 
         stats_outer = QVBoxLayout(stats_panel)
         stats_outer.setContentsMargins(Space.LG, Space.LG, Space.LG, Space.LG)
@@ -571,77 +561,209 @@ class LargeTuner(QWidget):
 
 
 # ────────────────────────────────────────────────────────────────────
-# MelodyMimicGraph — melody exercise graph
+# MelodyMimicGraph — scrolling piano-roll melody visualizer
 # ────────────────────────────────────────────────────────────────────
+
+# Note names for piano-roll lane colouring (naturals vs sharps/flats)
+_NATURAL_SEMITONES = {0, 2, 4, 5, 7, 9, 11}  # C D E F G A B
+
 
 class MelodyMimicGraph(QWidget):
     """
-    Live Attempt Graph (Cent Deviation).
-    Shows the target melody as a straight 0¢ line, and the user's deviation ±200¢.
+    Scrolling Piano Roll.
+
+    Y-axis shows actual MIDI note pitches with labelled lanes (like a DAW
+    piano roll).  X-axis is time, scrolling so the playhead stays at ~30 %
+    from the left edge.  Reference notes are glass-styled rounded blocks at
+    their correct pitch; the user's live singing is a smooth coloured trace.
+    A coaching-tip overlay gives real-time feedback.
     """
+
+    VISIBLE_WINDOW = 8.0   # seconds of time visible at once
+    PLAYHEAD_FRAC = 0.30   # playhead at 30 % from the left
+    LANE_PAD = 2           # extra MIDI rows above / below exercise range
+    TOLERANCE_CENTS = 50.0 # "in-tune" threshold for colour coding
+    TIP_INTERVAL = 8       # re-evaluate tip every N pushes
+
+    # ── construction ─────────────────────────────────────────────────
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._exercise: Optional[Exercise] = None
-        self._user_data: List[Tuple[float, float, float]] = []
+        self._user_data: List[Tuple[float, float, float]] = []  # (time, midi_float, confidence)
         self._now = 0.0
-        self.SPAN = 200.0
+
+        # MIDI range for current exercise (set by set_exercise)
+        self._midi_lo = 60
+        self._midi_hi = 72
+
+        # Real-time coaching
+        self._recent_errors: collections.deque = collections.deque(maxlen=20)
+        self._last_voice_t = 0.0
+        self._push_count = 0
+
         self.setMinimumHeight(300)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
+        # ── Tip label overlay ──
+        self.tip_label = QLabel(self)
+        self.tip_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.tip_label.setWordWrap(True)
+        self.tip_label.setFixedWidth(320)
+        self.tip_label.setStyleSheet(
+            f"background: {Color.rgba(Color.SURFACE_2, 0.70)}; "
+            f"color: {Color.TEXT_MUTED}; "
+            f"border: 1px solid {Color.rgba(Color.BORDER_GLASS, 0.30)}; "
+            f"border-radius: {Radius.SM}px; "
+            f"padding: 6px 12px; "
+            f"font-family: Inter; "
+            f"font-size: {Font.SMALL}px; "
+            f"font-weight: 600;"
+        )
+        self.tip_label.setText("🎤  Sing along with the melody!")
+        self.tip_label.raise_()
+
+    # ── public API ───────────────────────────────────────────────────
+
     def set_exercise(self, exercise: Exercise):
         self._exercise = exercise
+        if exercise and exercise.events:
+            midis = [ev.midi for ev in exercise.events]
+            self._midi_lo = min(midis) - self.LANE_PAD
+            self._midi_hi = max(midis) + self.LANE_PAD
+            # ensure at least 6 rows for visual breathing room
+            if self._midi_hi - self._midi_lo < 6:
+                mid = (self._midi_hi + self._midi_lo) / 2
+                self._midi_lo = int(mid - 3)
+                self._midi_hi = int(mid + 3)
         self.reset()
 
     def reset(self):
         self._user_data.clear()
         self._now = 0.0
-        self.SPAN = 200.0
+        self._recent_errors.clear()
+        self._last_voice_t = 0.0
+        self._push_count = 0
+        self.tip_label.setText("🎤  Sing along with the melody!")
         self.update()
 
     def set_playhead(self, t: float):
         self._now = t
         self.update()
 
-    def push(self, t: float, freq: float, confidence: float, target_midi: Optional[float] = None):
+    def push(self, t: float, freq: float, confidence: float,
+             target_midi: Optional[float] = None):
         self._now = t
-        import math
-        if confidence >= 0.6 and freq > 0 and not math.isnan(freq):
-            # If target_midi is missing, try to find it from exercise
-            if target_midi is None or math.isnan(target_midi):
-                if self._exercise:
-                    for ev in self._exercise.events:
-                        if ev.start <= t <= ev.end:
-                            target_midi = ev.midi
-                            break
 
-            if target_midi is not None and not math.isnan(target_midi):
-                target_freq = notes.midi_to_freq(target_midi)
-                diff_cents = notes.cents_between(freq, target_freq)
-                if not math.isnan(diff_cents):
-                    if abs(diff_cents) > self.SPAN - 20:
-                        self.SPAN = min(abs(diff_cents) + 100, 2400.0)
-                    self._user_data.append((t, diff_cents, confidence))
+        if confidence >= 0.6 and freq > 0 and not math.isnan(freq):
+            midi_val = notes.freq_to_midi(freq)
+            if not math.isnan(midi_val):
+                self._user_data.append((t, midi_val, confidence))
+                self._last_voice_t = t
+
+                # Compute error for coaching tip
+                if target_midi is None or math.isnan(target_midi):
+                    if self._exercise:
+                        target_midi = self._exercise.reference_midi_at(t)
+                if target_midi is not None and not math.isnan(target_midi):
+                    error_cents = (midi_val - target_midi) * 100.0
+                    self._recent_errors.append(error_cents)
+
+        # Periodically update coaching tip
+        self._push_count += 1
+        if self._push_count % self.TIP_INTERVAL == 0:
+            self._update_tip(t)
+
         self.update()
 
-    def _color_for_cents(self, cents: float) -> QColor:
-        """Smooth color coding based on cent deviation."""
-        a = abs(cents)
-        if a <= 25:
+    # ── coaching tips ────────────────────────────────────────────────
+
+    def _update_tip(self, current_t: float):
+        """Derive a real-time coaching tip from the recent error deque."""
+        # No voice for > 1 second?
+        if current_t - self._last_voice_t > 1.0 and self._last_voice_t > 0:
+            self.tip_label.setText("💡 Tip: Sing out! Don't be shy.")
+            self.tip_label.setStyleSheet(self._tip_style(Color.WARN))
+            return
+
+        if len(self._recent_errors) < 4:
+            return  # not enough data
+
+        errs = list(self._recent_errors)
+        mean_err = sum(errs) / len(errs)
+        spread = max(errs) - min(errs)
+        abs_mean = abs(mean_err)
+
+        if spread > 120:
+            self.tip_label.setText(
+                "💡 Tip: Your pitch is wavering — focus on steady breath support"
+            )
+            self.tip_label.setStyleSheet(self._tip_style(Color.WARN))
+        elif mean_err < -40:
+            self.tip_label.setText(
+                "💡 Tip: You're singing flat — try opening your mouth more"
+            )
+            self.tip_label.setStyleSheet(self._tip_style(Color.REFERENCE))
+        elif mean_err > 40:
+            self.tip_label.setText(
+                "💡 Tip: You're a bit sharp — relax your throat"
+            )
+            self.tip_label.setStyleSheet(self._tip_style(Color.REFERENCE))
+        elif abs_mean <= 25 and spread <= 80:
+            self.tip_label.setText("🎉 Great! Keep it steady!")
+            self.tip_label.setStyleSheet(self._tip_style(Color.USER_GOOD))
+        # else keep previous tip
+
+    def _tip_style(self, accent_hex: str) -> str:
+        return (
+            f"background: {Color.rgba(Color.SURFACE_2, 0.75)}; "
+            f"color: {accent_hex}; "
+            f"border: 1px solid {Color.rgba(accent_hex, 0.35)}; "
+            f"border-radius: {Radius.SM}px; "
+            f"padding: 6px 12px; "
+            f"font-family: Inter; "
+            f"font-size: {Font.SMALL}px; "
+            f"font-weight: 600;"
+        )
+
+    # ── layout helper ────────────────────────────────────────────────
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Keep tip label pinned to top-right
+        margin = 10
+        self.tip_label.move(self.width() - self.tip_label.width() - margin, margin)
+
+    # ── colour helpers ───────────────────────────────────────────────
+
+    def _color_for_error(self, midi_val: float, t: float) -> QColor:
+        """Return green / yellow / red based on proximity to any active reference note."""
+        if not self._exercise:
+            return _rgba(Color.TEXT_MUTED, 0.70)
+
+        ref_midi = self._exercise.reference_midi_at(t)
+        if math.isnan(ref_midi):
+            return _rgba(Color.TEXT_MUTED, 0.50)
+
+        cents_off = abs(midi_val - ref_midi) * 100.0
+        if cents_off <= self.TOLERANCE_CENTS:
             return _rgba(Color.USER_GOOD, 0.95)
-        elif a <= 50:
-            t = (a - 25) / 25.0
+        elif cents_off <= self.TOLERANCE_CENTS * 2:
+            frac = (cents_off - self.TOLERANCE_CENTS) / self.TOLERANCE_CENTS
             return _lerp_color(
                 _rgba(Color.USER_GOOD, 0.90),
                 _rgba(Color.WARN, 0.90),
-                t
+                frac,
             )
         else:
-            t = min(1.0, (a - 50) / 80.0)
+            frac = min(1.0, (cents_off - self.TOLERANCE_CENTS * 2) / 150.0)
             return _lerp_color(
                 _rgba(Color.WARN, 0.90),
                 _rgba(Color.USER_BAD, 0.90),
-                t
+                frac,
             )
+
+    # ── painting ─────────────────────────────────────────────────────
 
     def paintEvent(self, event):
         if not self._exercise:
@@ -654,184 +776,227 @@ class MelodyMimicGraph(QWidget):
         w = self.width()
         h = self.height()
 
-        # Glass background
         _draw_glass_background(painter, w, h, Radius.MD)
 
-        # Clip to rounded rect for clean edges
+        # Clip to rounded rect
         clip = QPainterPath()
         clip.addRoundedRect(QRectF(0, 0, w, h), Radius.MD, Radius.MD)
         painter.setClipPath(clip)
 
-        duration = max(3.0, self._exercise.duration + 1.0)
+        # ── coordinate system ──
+        label_margin = 48       # left margin for note labels
+        top_pad = 12
+        bot_pad = 22            # bottom margin for time labels
+        graph_x = label_margin
+        graph_w = w - label_margin - 6
+        graph_y = top_pad
+        graph_h = h - top_pad - bot_pad
 
-        # Y-axis spans from +SPAN cents to -SPAN cents
-        center_y = h / 2
+        midi_range = max(1, self._midi_hi - self._midi_lo)
+        lane_h = graph_h / midi_range
 
-        def map_x(t: float) -> int:
-            return int((t / duration) * w)
+        # Time window: visible_start .. visible_end
+        playhead_x = graph_x + graph_w * self.PLAYHEAD_FRAC
+        visible_start = self._now - self.VISIBLE_WINDOW * self.PLAYHEAD_FRAC
+        visible_end = visible_start + self.VISIBLE_WINDOW
+        px_per_sec = graph_w / self.VISIBLE_WINDOW
 
-        def map_y(cents: float) -> int:
-            # -SPAN cents -> h (bottom), +SPAN cents -> 0 (top)
-            return int(center_y - (cents / self.SPAN) * (center_y * 0.9))
+        def map_x(t: float) -> float:
+            return graph_x + (t - visible_start) * px_per_sec
 
-        # ── Glass grid ──
+        def map_y(midi: float) -> float:
+            # Higher MIDI → higher on screen (lower Y value)
+            return graph_y + graph_h - (midi - self._midi_lo) * lane_h
 
-        # Tolerance band around centerline
-        tol_cents = 25.0  # standard tolerance band
-        band_top = map_y(tol_cents)
-        band_bot = map_y(-tol_cents)
-        band_rect = QRectF(0, band_top, w, band_bot - band_top)
-        band_grad = QLinearGradient(band_rect.topLeft(), band_rect.bottomLeft())
-        gr, gg, gb = Color.to_rgb(Color.USER_GOOD)
-        band_grad.setColorAt(0.0, QColor(gr, gg, gb, 6))
-        band_grad.setColorAt(0.5, QColor(gr, gg, gb, 14))
-        band_grad.setColorAt(1.0, QColor(gr, gg, gb, 6))
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(band_grad))
-        painter.drawRect(band_rect)
+        # ── 1. Draw piano-roll lane backgrounds ──
+        for midi_n in range(self._midi_lo, self._midi_hi + 1):
+            semitone = midi_n % 12
+            is_natural = semitone in _NATURAL_SEMITONES
+            y_top = map_y(midi_n + 0.5)
+            y_bot = map_y(midi_n - 0.5)
+            lane_rect = QRectF(graph_x, y_top, graph_w, y_bot - y_top)
 
-        # 0-cent centerline — glass-styled
-        center_pen = QPen(_rgba(Color.REFERENCE, 0.35))
-        center_pen.setWidthF(1.5)
-        center_pen.setStyle(Qt.PenStyle.DashLine)
-        painter.setPen(center_pen)
-        painter.drawLine(0, int(center_y), w, int(center_y))
+            if is_natural:
+                painter.setBrush(_rgba(Color.SURFACE_3, 0.25))
+            else:
+                painter.setBrush(_rgba(Color.SURFACE, 0.40))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRect(lane_rect)
 
-        # Target bounds lines — subtle glass grid
-        half_span = self.SPAN / 2
-        grid_pen = QPen(_rgba(Color.TEXT_FAINT, 0.12))
-        grid_pen.setWidthF(0.5)
-        grid_pen.setStyle(Qt.PenStyle.DotLine)
-        painter.setPen(grid_pen)
-        painter.drawLine(0, map_y(half_span), w, map_y(half_span))
-        painter.drawLine(0, map_y(-half_span), w, map_y(-half_span))
+            # Subtle horizontal grid line at each lane boundary
+            grid_pen = QPen(_rgba(Color.BORDER_GLASS, 0.15))
+            grid_pen.setWidthF(0.5)
+            painter.setPen(grid_pen)
+            painter.drawLine(int(graph_x), int(y_bot), int(graph_x + graph_w), int(y_bot))
 
-        # Labels — subtle glass text
+        # ── 2. Note name labels on the left ──
         label_font = QFont("Inter")
         label_font.setPixelSize(Font.TINY)
         label_font.setWeight(QFont.Weight.Medium)
         painter.setFont(label_font)
 
-        painter.setPen(_rgba(Color.TEXT_FAINT, 0.50))
-        painter.drawText(10, 18, f"+{int(self.SPAN)}¢")
-        painter.drawText(10, map_y(half_span) + 14, f"+{int(half_span)}¢")
-        painter.setPen(_rgba(Color.TEXT_FAINT, 0.65))
-        painter.drawText(10, int(center_y) - 6, "0¢ Target")
-        painter.setPen(_rgba(Color.TEXT_FAINT, 0.50))
-        painter.drawText(10, map_y(-half_span) - 5, f"-{int(half_span)}¢")
-        painter.drawText(10, h - 8, f"-{int(self.SPAN)}¢")
+        for midi_n in range(self._midi_lo, self._midi_hi + 1):
+            name = notes.midi_to_note_name(midi_n)
+            y_center = map_y(midi_n)
+            semitone = midi_n % 12
+            is_natural = semitone in _NATURAL_SEMITONES
+            alpha = 0.65 if is_natural else 0.35
+            painter.setPen(_rgba(Color.TEXT_MUTED, alpha))
+            painter.drawText(4, int(y_center + 4), name)
 
-        # ── 1. Draw Target Melody blocks — glass-styled reference blocks ──
+        # ── 3. Time axis labels at the bottom ──
+        time_font = QFont("Inter")
+        time_font.setPixelSize(Font.TINY)
+        time_font.setWeight(QFont.Weight.Normal)
+        painter.setFont(time_font)
+        painter.setPen(_rgba(Color.TEXT_FAINT, 0.45))
+
+        # Draw second markers
+        t_start_sec = max(0, int(visible_start))
+        t_end_sec = int(visible_end) + 1
+        for sec in range(t_start_sec, t_end_sec + 1):
+            sx = map_x(float(sec))
+            if graph_x <= sx <= graph_x + graph_w:
+                # Subtle vertical tick
+                tick_pen = QPen(_rgba(Color.TEXT_FAINT, 0.10))
+                tick_pen.setWidthF(0.5)
+                painter.setPen(tick_pen)
+                painter.drawLine(int(sx), int(graph_y), int(sx), int(graph_y + graph_h))
+                # Time label
+                painter.setPen(_rgba(Color.TEXT_FAINT, 0.45))
+                painter.drawText(int(sx) - 8, h - 5, f"{sec}s")
+
+        # ── 4. Draw Reference Note blocks ──
         painter.setPen(Qt.PenStyle.NoPen)
         block_font = QFont("Inter")
-        block_font.setPixelSize(Font.SMALL)
+        block_font.setPixelSize(max(8, int(lane_h * 0.55)))
         block_font.setWeight(QFont.Weight.Bold)
 
+        rr, rg, rb = Color.to_rgb(Color.REFERENCE)
+
         for ev in self._exercise.events:
-            x1 = map_x(ev.start)
-            x2 = map_x(ev.end)
-            y = int(center_y)
-            block_w = max(4, x2 - x1)
+            bx1 = map_x(ev.start)
+            bx2 = map_x(ev.end)
+            # Skip blocks entirely outside the visible window
+            if bx2 < graph_x or bx1 > graph_x + graph_w:
+                continue
 
-            # Glass block with gradient
-            block_rect = QRectF(x1, y - 10, block_w, 20)
+            by_top = map_y(ev.midi + 0.4)
+            by_bot = map_y(ev.midi - 0.4)
+            block_w = max(4.0, bx2 - bx1)
+            block_h = by_bot - by_top
+
+            block_rect = QRectF(bx1, by_top, block_w, block_h)
             block_grad = QLinearGradient(block_rect.topLeft(), block_rect.bottomLeft())
-            rr, rg, rb = Color.to_rgb(Color.REFERENCE)
-            block_grad.setColorAt(0.0, QColor(rr, rg, rb, 160))
-            block_grad.setColorAt(1.0, QColor(rr, rg, rb, 100))
+            block_grad.setColorAt(0.0, QColor(rr, rg, rb, 150))
+            block_grad.setColorAt(1.0, QColor(rr, rg, rb, 90))
             painter.setBrush(QBrush(block_grad))
-            painter.drawRoundedRect(block_rect, 6, 6)
+            painter.setPen(Qt.PenStyle.NoPen)
+            corner = min(6.0, block_h * 0.3)
+            painter.drawRoundedRect(block_rect, corner, corner)
 
-            # Top edge highlight on block
-            edge_pen = QPen(QColor(rr, rg, rb, 60))
+            # Top edge highlight
+            edge_pen = QPen(QColor(rr, rg, rb, 55))
             edge_pen.setWidthF(0.5)
             painter.setPen(edge_pen)
-            painter.drawLine(x1 + 3, y - 10, x1 + block_w - 3, y - 10)
+            painter.drawLine(int(bx1 + 3), int(by_top), int(bx1 + block_w - 3), int(by_top))
             painter.setPen(Qt.PenStyle.NoPen)
 
-            # Lyric / Note Name
+            # Text inside block: lyric or note name
             text = getattr(ev, "lyric", "") or notes.midi_to_note_name(ev.midi)
-            if text:
+            if text and block_w > 18:
                 painter.setFont(block_font)
                 painter.setPen(_rgba(Color.TEXT, 0.90))
                 fm = painter.fontMetrics()
                 tw = fm.horizontalAdvance(text)
-                painter.drawText(x1 + (x2 - x1) // 2 - tw // 2, y - 16, text)
+                th = fm.height()
+                # Clamp text so it fits inside the block
+                tx = max(int(bx1 + 3), int(bx1 + block_w / 2 - tw / 2))
+                ty = int(by_top + block_h / 2 + th * 0.35)
+                painter.drawText(tx, ty, text)
                 painter.setPen(Qt.PenStyle.NoPen)
 
-        # ── 2. Draw User Melody — glass-styled trace with glow ──
+        # ── 5. Draw User's live pitch trace ──
         if self._user_data:
+            # We only draw data in (or near) the visible window
+            vis_lo = visible_start - 0.5
+            vis_hi = visible_end + 0.5
+
             # Glow pass (wide, soft)
             for i in range(len(self._user_data) - 1):
-                t1, c1, _ = self._user_data[i]
-                t2, c2, _ = self._user_data[i + 1]
-
+                t1, m1, _ = self._user_data[i]
+                t2, m2, _ = self._user_data[i + 1]
+                if t2 < vis_lo:
+                    continue
+                if t1 > vis_hi:
+                    break
                 if t1 > self._now:
                     break
+                if t2 - t1 > 0.20:
+                    continue  # skip gaps
 
-                if t2 - t1 < 0.15:
-                    x1 = map_x(t1)
-                    y1 = map_y(c1)
-                    x2_pt = map_x(t2)
-                    y2 = map_y(c2)
+                x1 = map_x(t1)
+                y1 = map_y(m1)
+                x2_pt = map_x(t2)
+                y2 = map_y(m2)
 
-                    avg_cents = abs((c1 + c2) / 2)
-                    col = self._color_for_cents(avg_cents)
-                    col.setAlpha(30)
-                    pen = QPen(col)
-                    pen.setWidthF(10.0)
-                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                    painter.setPen(pen)
-                    painter.drawLine(x1, y1, x2_pt, y2)
+                col = self._color_for_error((m1 + m2) / 2.0, (t1 + t2) / 2.0)
+                col.setAlpha(28)
+                pen = QPen(col)
+                pen.setWidthF(10.0)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                painter.setPen(pen)
+                painter.drawLine(int(x1), int(y1), int(x2_pt), int(y2))
 
             # Main trace pass
             for i in range(len(self._user_data) - 1):
-                t1, c1, _ = self._user_data[i]
-                t2, c2, _ = self._user_data[i + 1]
-
+                t1, m1, _ = self._user_data[i]
+                t2, m2, _ = self._user_data[i + 1]
+                if t2 < vis_lo:
+                    continue
+                if t1 > vis_hi:
+                    break
                 if t1 > self._now:
                     break
+                if t2 - t1 > 0.20:
+                    continue
 
-                if t2 - t1 < 0.15:
-                    x1 = map_x(t1)
-                    y1 = map_y(c1)
-                    x2_pt = map_x(t2)
-                    y2 = map_y(c2)
+                x1 = map_x(t1)
+                y1 = map_y(m1)
+                x2_pt = map_x(t2)
+                y2 = map_y(m2)
 
-                    # Smooth color coding based on average deviation of segment
-                    avg_cents = abs((c1 + c2) / 2)
-                    col = self._color_for_cents(avg_cents)
+                col = self._color_for_error((m1 + m2) / 2.0, (t1 + t2) / 2.0)
+                pen = QPen(col)
+                pen.setWidthF(3.0)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                painter.drawLine(int(x1), int(y1), int(x2_pt), int(y2))
 
-                    pen = QPen(col)
-                    pen.setWidthF(3.0)
-                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                    painter.setPen(pen)
-                    painter.drawLine(x1, y1, x2_pt, y2)
+        # ── 6. Draw Playhead ──
+        ph_x = int(playhead_x)
 
-        # ── 3. Draw Playhead — glass-styled with glow ──
-        now_x = map_x(self._now)
-
-        # Playhead glow
-        ph_glow = QLinearGradient(now_x - 20, 0, now_x + 20, 0)
+        # Glow band
         ar, ag, ab = Color.to_rgb(Color.ACCENT)
+        ph_glow = QLinearGradient(ph_x - 20, 0, ph_x + 20, 0)
         ph_glow.setColorAt(0.0, QColor(ar, ag, ab, 0))
-        ph_glow.setColorAt(0.5, QColor(ar, ag, ab, 20))
+        ph_glow.setColorAt(0.5, QColor(ar, ag, ab, 22))
         ph_glow.setColorAt(1.0, QColor(ar, ag, ab, 0))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(ph_glow))
-        painter.drawRect(QRectF(now_x - 20, 0, 40, h))
+        painter.drawRect(QRectF(ph_x - 20, 0, 40, h))
 
         # Playhead line
-        ph_pen = QPen(_rgba(Color.TEXT_MUTED, 0.40))
+        ph_pen = QPen(_rgba(Color.ACCENT, 0.55))
         ph_pen.setWidthF(1.5)
         painter.setPen(ph_pen)
-        painter.drawLine(now_x, 0, now_x, h)
+        painter.drawLine(ph_x, 0, ph_x, h)
 
-        # Playhead dot at top
+        # Playhead dot
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(_rgba(Color.ACCENT, 0.70))
-        painter.drawEllipse(QRectF(now_x - 4, 2, 8, 8))
+        painter.setBrush(_rgba(Color.ACCENT, 0.75))
+        painter.drawEllipse(QRectF(ph_x - 4, 2, 8, 8))
 
         painter.setClipping(False)
         painter.end()

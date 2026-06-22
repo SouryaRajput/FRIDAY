@@ -62,6 +62,7 @@ def timeline_to_exercise(timeline: ExerciseTimeline) -> Exercise:
         TrainingMode.SUSTAIN: ExerciseType.SINGLE_NOTE,
         TrainingMode.INTERVAL_REPEAT: ExerciseType.INTERVAL,
         TrainingMode.INTERVAL_IDENTIFY: ExerciseType.INTERVAL,
+        TrainingMode.EAR_TRAINING: ExerciseType.INTERVAL,
         TrainingMode.SEQUENCE: ExerciseType.MELODY,
         TrainingMode.SCALE: ExerciseType.SCALE,
         TrainingMode.SINGLE_NOTE: ExerciseType.SINGLE_NOTE,
