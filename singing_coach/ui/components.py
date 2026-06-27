@@ -62,9 +62,13 @@ class Card(QFrame):
         lay.setSpacing(Space.MD)
         self._body = lay
 
-        # Shadows disabled for extreme performance gains.
-        # Glass gradients and borders already provide premium depth.
-        pass
+        # Re-enable shadows for luxury aesthetic
+        if shadow:
+            sh = QGraphicsDropShadowEffect(self)
+            sh.setBlurRadius(30)
+            sh.setColor(QColor(0, 0, 0, 80))
+            sh.setOffset(0, 10)
+            self.setGraphicsEffect(sh)
 
     def body(self) -> QVBoxLayout:
         return self._body
@@ -72,6 +76,55 @@ class Card(QFrame):
     def add(self, w):
         self._body.addWidget(w)
         return w
+
+# ────────────────────────────────────────────────────────────────────
+# Animated Button
+# ────────────────────────────────────────────────────────────────────
+
+from PyQt6.QtWidgets import QPushButton
+from PyQt6.QtCore import QVariantAnimation
+
+class AnimatedButton(QPushButton):
+    """A luxury button with smooth hover scale and opacity transitions."""
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(150)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim.valueChanged.connect(self._on_anim_value)
+        self._hover_progress = 0.0
+
+    def _on_anim_value(self, value):
+        self._hover_progress = value
+        self.update()
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        self._anim.stop()
+        self._anim.setStartValue(self._hover_progress)
+        self._anim.setEndValue(1.0)
+        self._anim.start()
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._anim.stop()
+        self._anim.setStartValue(self._hover_progress)
+        self._anim.setEndValue(0.0)
+        self._anim.start()
+
+    def paintEvent(self, event):
+        # Must call super() first so the base class finishes its own painting.
+        # Calling super().paintEvent while a QPainter is active on self causes a segfault.
+        super().paintEvent(event)
+        
+        if self._hover_progress > 0:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setBrush(QColor(255, 255, 255, int(40 * self._hover_progress)))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(self.rect(), Radius.MD, Radius.MD)
+            p.end()
+
 
 
 # ────────────────────────────────────────────────────────────────────

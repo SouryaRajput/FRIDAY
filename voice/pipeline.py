@@ -395,7 +395,7 @@ RULES:
         "outreach", "follow up", "follow ups", "follow-up", "customers",
         "search", "news", "weather", 
         "server", "deploy", "dns", "database", "check",
-        "go to", "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
+        "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
         "extract", "download", "solve", "execute", "run", "calculate", "analyze", "parse", "process",
         "play", "watch", "stream",
         "deep research", "research deeply", "research mode", "plan", "compare", "cheapest", "budget", "flights", "hotels",

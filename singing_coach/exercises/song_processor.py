@@ -41,11 +41,27 @@ class SongProcessor(QThread):
         
     def run(self):
         try:
-            # 0. Check if it's a local file path
+            # 0. Check if it's a local file path or short name in mid folder
+            # Find the ORION project root (assuming this file is in singing_coach/exercises/)
+            root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+            mid_folder = os.path.join(root_dir, "mid")
+            
+            # Check exact file path first
             if os.path.isfile(self.query) and self.query.lower().endswith(('.mid', '.midi')):
                 self.progress_update.emit("Loading local MIDI file...")
                 self._load_local_file(self.query)
                 return
+                
+            # Check for partial match in the mid folder
+            if os.path.isdir(mid_folder):
+                q_lower = self.query.lower().strip()
+                for fname in os.listdir(mid_folder):
+                    if fname.lower().endswith(('.mid', '.midi')):
+                        if q_lower in fname.lower():
+                            file_path = os.path.join(mid_folder, fname)
+                            self.progress_update.emit(f"Found {fname} in local 'mid' folder. Loading...")
+                            self._load_local_file(file_path)
+                            return
 
             # 1. Search the web (BitMidi)
             self.progress_update.emit("Searching web for notes...")

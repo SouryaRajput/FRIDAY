@@ -51,7 +51,13 @@ def _update_active_task_background():
     
     text = "\n".join(recent_msgs)
     prompt = f"""
-Analyze the following recent conversation snippet. If the user is currently focused on a specific task, topic, or concept, summarize it in ONE very short phrase (e.g., 'Balancing chemical equations' or 'Debugging a python script'). If it is just casual chat or the task just finished, return 'None'. Do not output anything else.
+Analyze the following recent conversation snippet. If the user is currently focused on a specific task, topic, or concept, summarize it in ONE very short phrase (e.g., 'Balancing chemical equations' or 'Diet / Cheat meals'). 
+
+CRITICAL RULES:
+1. If the user's LATEST message abruptly changes the topic (e.g., from coding to diet), you MUST immediately adopt the NEW topic or return 'None'. Do NOT cling to the old topic.
+2. If it is just casual chat or the task just finished, return 'None'. 
+3. Do not output anything else.
+
 Snippet:
 {text}
 """

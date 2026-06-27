@@ -88,6 +88,7 @@ class ScoreReport:
     overall: float = 0.0
     valid: bool = True                   # False → couldn't score (no usable audio)
     message: str = ""                    # human note when not valid
+    octave_shifted: bool = False
     diagnostics: Diagnostics = field(default_factory=Diagnostics)
 
     def as_dict(self) -> Dict[str, float]:
@@ -115,6 +116,30 @@ class Scorer:
 
         ref = exercise.reference_contour(track.times)
         ref_voiced = ref > 0
+        
+        # ── [IMPROVEMENT 3.2] Latency compensation via cross-correlation ──
+        if ref_voiced.any() and track.voiced.any():
+            ref_midi = np.where(ref_voiced, notes.freq_array_to_midi(ref), 0.0)
+            user_midi = np.where(track.voiced, notes.freq_array_to_midi(track.freqs), 0.0)
+            valid_ref = ref_midi[ref_voiced]
+            ref_center = np.median(valid_ref) if valid_ref.size else 0
+            
+            ref_signal = np.where(ref_voiced, ref_midi - ref_center, 0.0)
+            user_signal = np.where(track.voiced, user_midi - ref_center, 0.0)
+            
+            corr = np.correlate(user_signal, ref_signal, mode='full')
+            lag = np.argmax(corr) - (len(ref_signal) - 1)
+            
+            dt = track.times[1] - track.times[0] if len(track.times) > 1 else 0.01
+            max_lag_frames = int(0.5 / dt) if dt > 0 else 0
+            
+            if abs(lag) <= max_lag_frames and lag != 0:
+                time_shift = lag * dt
+                track.times -= time_shift
+                # Recompute reference contour with shifted times
+                ref = exercise.reference_contour(track.times)
+                ref_voiced = ref > 0
+
         cents = notes.cents_array(track.freqs, np.where(ref_voiced, ref, np.nan))
 
         diag = Diagnostics()
@@ -131,13 +156,22 @@ class Scorer:
         both = track.voiced & ref_voiced
         diag.coverage = float(np.mean(both[ref_voiced])) if ref_voiced.any() else 0.0
 
-        # ---- Pitch scoring (unfolded strictly, per user request) ----
         raw_cents = cents[both]
         if raw_cents.size == 0:
             return self._invalid("Couldn't match your notes to the exercise. "
                                  "Try singing along with the reference line.", diag)
 
+        # ── [IMPROVEMENT 3.1] Octave error correction ──
+        octave_shifted = False
         diag.octave_offset = notes.detect_octave_error(float(np.median(raw_cents))) or 0
+        if diag.octave_offset != 0:
+            # Shift track frequencies by octave
+            track.freqs *= (2.0 ** (-diag.octave_offset))
+            # Recompute cents and intersection
+            cents = notes.cents_array(track.freqs, np.where(ref_voiced, ref, np.nan))
+            raw_cents = cents[both]
+            octave_shifted = True
+
         pitch_score = self._pitch_score(raw_cents, diag)
 
         # ---- Rhythm scoring ----
@@ -162,7 +196,7 @@ class Scorer:
             rhythm=round(rhythm_score, 1),
             consistency=round(consistency_score, 1),
             overall=round(float(np.clip(overall, 0, 100)), 1),
-            valid=True, diagnostics=diag,
+            valid=True, octave_shifted=octave_shifted, diagnostics=diag,
         )
 
     # ── Guard rails ──────────────────────────────────────────────────

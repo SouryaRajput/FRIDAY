@@ -77,6 +77,7 @@ class MicCapture(QObject):
 
     frame_ready = pyqtSignal(object)   # np.ndarray of length `frame_size`
     level = pyqtSignal(float)          # 0–1 smoothed RMS level
+    breath_detected = pyqtSignal()
     error = pyqtSignal(str)
     started = pyqtSignal()
     stopped = pyqtSignal()
@@ -98,6 +99,7 @@ class MicCapture(QObject):
         self._recording: List[np.ndarray] = []
         self._ring = np.zeros(0, dtype=np.float32)
         self._level_smoothed = 0.0
+        self._hf_envelope = 0.0
         self._active = False
 
     # -- lifecycle --------------------------------------------------------
@@ -110,7 +112,11 @@ class MicCapture(QObject):
         """Begin streaming. Returns False (and emits ``error``) on failure
         instead of raising, so callers never need a try/except."""
         if self._active:
-            return True
+            if self._stream is not None and self._stream.active:
+                return True
+            # Stream died silently (e.g. callback crash). Clean it up.
+            self.stop()
+            
         if not _SD_AVAILABLE:
             self.error.emit("Audio backend (PortAudio/sounddevice) unavailable.")
             return False
@@ -121,6 +127,7 @@ class MicCapture(QObject):
         self._recording = []
         self._ring = np.zeros(0, dtype=np.float32)
         self._level_smoothed = 0.0
+        self._hf_envelope = 0.0
         try:
             self._stream = sd.InputStream(
                 samplerate=self.sample_rate,
@@ -158,25 +165,40 @@ class MicCapture(QObject):
     # -- PortAudio callback (runs on the audio thread) --------------------
 
     def _callback(self, indata, frames, time_info, status):  # noqa: D401
-        if status:
-            # Over/underflows are common and non-fatal; report once-ish.
+        try:
+            if status:
+                pass
+            mono = indata[:, 0].copy()
+            self._recording.append(mono)
+
+            # Level meter (smoothed, perceptual-ish).
+            rms = float(np.sqrt(np.mean(mono ** 2) + 1e-12))
+            
+            self._level_smoothed = 0.8 * self._level_smoothed + 0.2 * rms
+            # Map to 0–1 with a gentle curve; ~0.2 RMS reads as "full".
+            meter = float(np.clip(self._level_smoothed * 5.0, 0.0, 1.0))
+            self.level.emit(meter)
+
+            # ── [IMPROVEMENT 3.3] Breath detection ──
+            # Breaths are wideband noise with significant high-frequency energy.
+            hf_energy = float(np.mean(np.diff(mono) ** 2))
+            self._hf_envelope = 0.9 * self._hf_envelope + 0.1 * hf_energy
+            # If HF energy suddenly spikes during a quiet period, it's a breath
+            if hf_energy > self._hf_envelope * 3.0 and hf_energy > 0.0001 and self._level_smoothed < 0.05:
+                self.breath_detected.emit()
+                # Suppress immediate re-triggering
+                self._hf_envelope = hf_energy
+
+            # Emit overlapping analysis frames from a ring buffer.
+            self._ring = np.concatenate([self._ring, mono])
+            while self._ring.size >= self.frame_size:
+                frame = self._ring[:self.frame_size].copy()
+                self.frame_ready.emit(frame)
+                self._ring = self._ring[self.hop:]
+        except Exception:
+            # An unhandled exception here silently kills the PortAudio stream.
+            # We catch everything so the stream stays alive.
             pass
-        mono = indata[:, 0].copy()
-        self._recording.append(mono)
-
-        # Level meter (smoothed, perceptual-ish).
-        rms = float(np.sqrt(np.mean(mono ** 2) + 1e-12))
-        self._level_smoothed = 0.8 * self._level_smoothed + 0.2 * rms
-        # Map to 0–1 with a gentle curve; ~0.2 RMS reads as "full".
-        meter = float(np.clip(self._level_smoothed * 5.0, 0.0, 1.0))
-        self.level.emit(meter)
-
-        # Emit overlapping analysis frames from a ring buffer.
-        self._ring = np.concatenate([self._ring, mono])
-        while self._ring.size >= self.frame_size:
-            frame = self._ring[:self.frame_size].copy()
-            self.frame_ready.emit(frame)
-            self._ring = self._ring[self.hop:]
 
 
 class PitchWorker(QObject):

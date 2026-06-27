@@ -121,6 +121,7 @@ def _make_scroll_area() -> tuple[QScrollArea, QWidget, QVBoxLayout]:
     """Create a transparent scroll area with a content widget and layout."""
     scroll = QScrollArea()
     scroll.setWidgetResizable(True)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     scroll.setFrameShape(QFrame.Shape.NoFrame)
     scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
 

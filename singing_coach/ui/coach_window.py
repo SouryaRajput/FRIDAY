@@ -28,8 +28,8 @@ from typing import Optional
 import numpy as np
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton, QSizePolicy,
-    QComboBox, QStackedWidget, QScrollArea, QFrame, QLineEdit,
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QSizePolicy,
+    QComboBox, QStackedWidget, QScrollArea, QFrame, QLineEdit, QCheckBox,
 )
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QObject
 
@@ -37,7 +37,7 @@ from singing_coach.theme import (
     Color, Font, Space, Radius, Glass, Shadow,
     app_qss, primary_button_qss, ghost_button_qss, glass_button_qss,
 )
-from singing_coach.ui.components import Card, Pill, heading, caption
+from singing_coach.ui.components import Card, Pill, heading, caption, AnimatedButton as QPushButton
 from singing_coach.ui.header import Header
 from singing_coach.ui.mic_button import MicButton, MicState
 from singing_coach.ui.pitch_monitor import PitchMonitor
@@ -109,7 +109,10 @@ class SingingCoachWindow(QWidget):
         super().__init__(parent)
         self.setWindowTitle("ORION Singing Coach")
         self.setMinimumSize(1120, 760)
-        self.setStyleSheet(f"background-color: {Color.BG};")
+        # self.setStyleSheet(f"background-color: {Color.BG};")
+
+        # -- static background --
+        self._bg_time = 2.0  # Just a fixed time offset for a nice mesh layout
 
         # -- domain services --
         self.db = CoachDatabase()
@@ -161,7 +164,38 @@ class SingingCoachWindow(QWidget):
         self._load_exercise(self.generator.generate_mode(
             self.profile.difficulty_enum, TrainingMode.PITCH_MATCH))
 
-    # ── UI construction ───────────────────────────────────────────────
+    # ── Background Animation ──────────────────────────────────────────
+
+    # ── Background Animation ──────────────────────────────────────────
+
+    def paintEvent(self, event):
+        from PyQt6.QtGui import QPainter, QColor, QRadialGradient, QBrush
+        import math
+        
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        
+        w, h = self.width(), self.height()
+        p.fillRect(0, 0, w, h, QColor(Color.BG))
+        
+        t = self._bg_time
+        
+        def draw_orb(cx, cy, r, color_hex, alpha):
+            grad = QRadialGradient(cx, cy, r)
+            c = QColor(color_hex)
+            c.setAlpha(alpha)
+            grad.setColorAt(0, c)
+            c.setAlpha(0)
+            grad.setColorAt(1, c)
+            p.fillRect(0, 0, w, h, QBrush(grad))
+            
+        draw_orb(w * (0.5 + 0.3 * math.sin(t * 0.5)), h * (0.5 + 0.3 * math.cos(t * 0.4)), w * 0.8, Color.ACCENT, 25)
+        draw_orb(w * (0.5 + 0.4 * math.cos(t * 0.3)), h * (0.5 + 0.4 * math.sin(t * 0.6)), w * 0.9, Color.INFO, 20)
+        draw_orb(w * (0.5 + 0.2 * math.sin(t * 0.7)), h * (0.5 + 0.2 * math.cos(t * 0.2)), w * 0.7, Color.SUCCESS, 15)
+        
+        p.end()
+
+    # ── window lifecycle ───────────────────────────────────────────────
 
     def _build_ui(self):
         root = QHBoxLayout(self)
@@ -176,6 +210,7 @@ class SingingCoachWindow(QWidget):
 
         # ── Main Content Area ──
         main_area = QWidget()
+        main_area.setStyleSheet("background: transparent;")
         self.main_lay = QVBoxLayout(main_area)
         self.main_lay.setContentsMargins(Space.MD, Space.XL, Space.MD, Space.MD)
         self.main_lay.setSpacing(Space.MD)
@@ -186,6 +221,7 @@ class SingingCoachWindow(QWidget):
         self.main_lay.addWidget(self.header)
 
         self.pages = QStackedWidget()
+        self.pages.setStyleSheet("background: transparent;")
         self.home_panel = HomePanel(self._start_plan_mode)
         self.song_panel = SongPanel(self._start_plan_mode)
         self.song_panel.song_ready.connect(self._on_song_ready)
@@ -198,6 +234,7 @@ class SingingCoachWindow(QWidget):
         self.settings_panel = SettingsPanel()
         
         def _wrap_scroll(widget):
+            widget.setStyleSheet(widget.styleSheet() + "; background: transparent;")
             scroll = QScrollArea()
             scroll.setWidget(widget)
             scroll.setWidgetResizable(True)
@@ -209,6 +246,7 @@ class SingingCoachWindow(QWidget):
         self.pages.addWidget(_wrap_scroll(self.home_panel))
 
         training = QWidget()
+        training.setStyleSheet("background: transparent;")
         training_root = QVBoxLayout(training)
         training_root.setContentsMargins(0, 0, 0, 0)
         body = QHBoxLayout()
@@ -390,16 +428,20 @@ class SingingCoachWindow(QWidget):
 
         # --- Custom melody input (shown only for MELODY_MIMIC) ---
         self.custom_melody_row = QWidget()
-        cm_lay = QHBoxLayout(self.custom_melody_row)
-        cm_lay.setContentsMargins(0, 0, 0, 0)
-        cm_lay.setSpacing(Space.SM)
+        cm_outer = QVBoxLayout(self.custom_melody_row)
+        cm_outer.setContentsMargins(0, 0, 0, 0)
+        cm_outer.setSpacing(4)
+
+        cm_input_row = QHBoxLayout()
+        cm_input_row.setContentsMargins(0, 0, 0, 0)
+        cm_input_row.setSpacing(Space.SM)
         cm_lbl = QLabel("Custom Notes:")
         cm_lbl.setStyleSheet(
             f"color: {Color.TEXT_MUTED}; font-size: {Font.SMALL}px; "
             f"font-weight: 600; background: transparent;")
-        cm_lay.addWidget(cm_lbl)
+        cm_input_row.addWidget(cm_lbl)
         self.custom_notes_input = QLineEdit()
-        self.custom_notes_input.setPlaceholderText("e.g. C4 E4 G4 C5")
+        self.custom_notes_input.setPlaceholderText("e.g. C4 E4 G4 C5  or  60 64 67 72")
         self.custom_notes_input.setStyleSheet(f"""
             QLineEdit {{
                 background: {Color.SURFACE_2}; color: {Color.TEXT};
@@ -408,12 +450,39 @@ class SingingCoachWindow(QWidget):
             }}
             QLineEdit:focus {{ border-color: {Color.ACCENT}; }}
         """)
-        cm_lay.addWidget(self.custom_notes_input, stretch=1)
+        self.custom_notes_input.textChanged.connect(self._validate_custom_melody_input)
+        cm_input_row.addWidget(self.custom_notes_input, stretch=1)
+
+        cm_preview_btn = QPushButton("▶ Preview")
+        cm_preview_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        cm_preview_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: {Color.rgba(Color.ACCENT, 0.12)};
+                color: {Color.ACCENT_BRIGHT};
+                font-weight: 700;
+                font-size: {Font.SMALL}px;
+                padding: 8px 14px;
+                border-radius: {Radius.MD}px;
+                border: 1px solid {Color.rgba(Color.ACCENT, 0.25)};
+            }}
+            QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.22)}; }}
+        """)
+        cm_preview_btn.clicked.connect(self._on_preview_custom_melody)
+        cm_input_row.addWidget(cm_preview_btn)
+
         cm_btn = QPushButton("Load Melody")
         cm_btn.setStyleSheet(ghost_button_qss())
         cm_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cm_btn.clicked.connect(self._on_custom_melody)
-        cm_lay.addWidget(cm_btn)
+        cm_input_row.addWidget(cm_btn)
+        cm_outer.addLayout(cm_input_row)
+
+        self.custom_melody_validation = QLabel("")
+        self.custom_melody_validation.setStyleSheet(
+            f"font-size: {Font.SMALL}px; background: transparent; padding-left: 4px;")
+        self.custom_melody_validation.hide()
+        cm_outer.addWidget(self.custom_melody_validation)
+
         self.custom_melody_row.hide()
         b.addWidget(self.custom_melody_row)
 
@@ -467,8 +536,17 @@ class SingingCoachWindow(QWidget):
         self.voice_combo.setToolTip("Reference voice")
         self.voice_combo.currentTextChanged.connect(self.example_player.set_style)
 
+        self.drone_check = QCheckBox("Drone")
+        self.drone_check.setToolTip("Play a continuous reference pitch underneath the exercise")
+        self.drone_check.setStyleSheet(f"""
+            QCheckBox {{ color: {Color.TEXT}; font-size: {Font.SMALL}px; font-weight: 600; background: transparent; }}
+            QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1px solid {Color.BORDER}; background: {Color.SURFACE_2}; }}
+            QCheckBox::indicator:checked {{ background: {Color.ACCENT}; border: 1px solid {Color.ACCENT}; }}
+        """)
+
         ex_row.addWidget(self.example_btn)
         ex_row.addWidget(self.voice_combo)
+        ex_row.addWidget(self.drone_check)
         ex_row.addStretch()
         
         # Mic + state moved to horizontal right of buttons
@@ -506,9 +584,28 @@ class SingingCoachWindow(QWidget):
         self.monitor = PitchMonitor()
         self.monitor.setMinimumHeight(150)
         mb.addWidget(self.monitor, stretch=1)
+        
+        # Mini piano below the pitch monitor
+        from singing_coach.ui.mini_piano import MiniPiano
+        self.piano = MiniPiano(start_midi=48, end_midi=72)
+        self.piano.note_clicked.connect(self._on_piano_note)
+        mb.addWidget(self.piano)
+        
         col.addWidget(mon_card, stretch=1)
 
         return col
+
+    def _on_piano_note(self, midi: int):
+        from singing_coach.exercises.models import Exercise, ExerciseType, NoteEvent, Difficulty
+        # Play the note using ExamplePlayer
+        ex = Exercise(
+            type=ExerciseType.SINGLE_NOTE,
+            difficulty=Difficulty.BEGINNER,
+            title="Piano Note",
+            instruction="",
+            events=[NoteEvent(midi=midi, start=0.0, duration=0.6)]
+        )
+        self.example_player.play_exercise(ex, speak_name=False, drone_enabled=False)
 
     def _build_right_column(self) -> QVBoxLayout:
         col = QVBoxLayout()
@@ -528,23 +625,77 @@ class SingingCoachWindow(QWidget):
         et_grid = QGridLayout()
         et_grid.setSpacing(Space.SM)
         _interval_choices = [
-            "Minor 2nd", "Major 2nd", "Minor 3rd", "Major 3rd",
-            "Perfect 4th", "Tritone", "Perfect 5th", "Minor 6th",
-            "Major 6th", "Minor 7th", "Major 7th", "Octave",
+            ("Minor 2nd", 1), ("Major 2nd", 2), ("Minor 3rd", 3), ("Major 3rd", 4),
+            ("Perfect 4th", 5), ("Tritone", 6), ("Perfect 5th", 7), ("Minor 6th", 8),
+            ("Major 6th", 9), ("Minor 7th", 10), ("Major 7th", 11), ("Octave", 12),
         ]
+        
+        class IntervalButton(QPushButton):
+            def __init__(self, choice_name, semitones, get_current_exercise):
+                super().__init__(choice_name)
+                self.choice_name = choice_name
+                self.semitones = semitones
+                self.get_current_exercise = get_current_exercise
+                self.setCursor(Qt.CursorShape.PointingHandCursor)
+                
+                # Visual grouping: Major/Perfect = solid, Minor/Tritone = slightly darker/different
+                is_major = "Major" in choice_name or "Perfect" in choice_name or "Octave" in choice_name
+                bg = Color.SURFACE_2 if is_major else Color.SURFACE_3
+                self.setStyleSheet(f"""
+                    QPushButton {{
+                        background: {bg}; color: {Color.TEXT};
+                        font-weight: 600; border-radius: {Radius.MD}px;
+                        padding: 10px 4px; border: 1px solid {Color.BORDER};
+                        font-size: {Font.SMALL}px;
+                    }}
+                    QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.2)}; }}
+                """)
+                
+                self.hover_timer = QTimer(self)
+                self.hover_timer.setSingleShot(True)
+                self.hover_timer.setInterval(300)
+                self.hover_timer.timeout.connect(self._play_preview)
+                
+            def enterEvent(self, event):
+                self.hover_timer.start()
+                super().enterEvent(event)
+                
+            def leaveEvent(self, event):
+                self.hover_timer.stop()
+                super().leaveEvent(event)
+                
+            def _play_preview(self):
+                ex = self.get_current_exercise()
+                if not ex or len(ex.events) == 0:
+                    return
+                try:
+                    import numpy as np
+                    import sounddevice as sd
+                    from singing_coach.audio.playback import render_note
+                    from singing_coach.pitch.notes import freq_to_midi, midi_to_freq
+                    
+                    # Root note of current exercise
+                    root_freq = ex.events[0].frequency
+                    root_midi = freq_to_midi(root_freq)
+                    target_midi = root_midi + self.semitones
+                    target_freq = midi_to_freq(target_midi)
+                    
+                    sr = 44100
+                    dur = 0.3
+                    n1 = render_note(root_freq, dur, sr, vibrato=False, style='Pure Sine Wave')
+                    n2 = render_note(target_freq, dur, sr, vibrato=False, style='Pure Sine Wave')
+                    
+                    # Play melodic interval (one after another)
+                    gap = np.zeros(int(0.05 * sr), dtype=np.float32)
+                    wave = np.concatenate([n1, gap, n2])
+                    
+                    sd.play(wave, sr)
+                except Exception:
+                    pass
+        
         self._ear_btns = []
-        for idx, choice in enumerate(_interval_choices):
-            btn = QPushButton(choice)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    background: {Color.SURFACE_2}; color: {Color.TEXT};
-                    font-weight: 600; border-radius: {Radius.MD}px;
-                    padding: 10px 8px; border: 1px solid {Color.BORDER};
-                    font-size: {Font.SMALL}px;
-                }}
-                QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.2)}; }}
-            """)
+        for idx, (choice, semitones) in enumerate(_interval_choices):
+            btn = IntervalButton(choice, semitones, lambda: self.current_exercise)
             btn.clicked.connect(lambda checked, c=choice: self._on_ear_answer(c))
             et_grid.addWidget(btn, idx // 4, idx % 4)
             self._ear_btns.append(btn)
@@ -633,6 +784,7 @@ class SingingCoachWindow(QWidget):
         # Show/hide ear training quiz panel for EAR_TRAINING mode.
         if hasattr(self, 'ear_training_panel'):
             if mode == TrainingMode.EAR_TRAINING.value:
+                self.monitor.melody_graph.hide_reference = True
                 self.ear_training_panel.show()
                 self.ear_result_label.hide()
                 self.ear_sing_btn.hide()
@@ -648,6 +800,7 @@ class SingingCoachWindow(QWidget):
                         QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.2)}; }}
                     """)
             else:
+                self.monitor.melody_graph.hide_reference = False
                 self.ear_training_panel.hide()
 
     def _show_goal(self, exercise: Exercise) -> None:
@@ -707,17 +860,85 @@ class SingingCoachWindow(QWidget):
         )
         self._load_exercise(ex)
 
-    def _on_custom_melody(self):
-        """Parse custom note names from the input field and generate a melody exercise."""
+    def _parse_custom_melody_tokens(self, text: str):
+        """Parse note-name or MIDI-number tokens. Returns (midi_list, error_token)."""
+        from singing_coach.pitch.notes import note_name_to_midi
+        tokens = [t.strip() for t in text.replace(',', ' ').split() if t.strip()]
+        if not tokens:
+            return [], None
+        midi_list = []
+        for tok in tokens:
+            # Pure integer → treat as raw MIDI number
+            if tok.isdigit():
+                val = int(tok)
+                if 0 <= val <= 127:
+                    midi_list.append(val)
+                else:
+                    return [], tok
+            else:
+                try:
+                    midi_list.append(note_name_to_midi(tok))
+                except ValueError:
+                    return [], tok
+        return midi_list, None
+
+    def _validate_custom_melody_input(self, text: str):
+        """Real-time validation feedback for the custom melody input."""
+        text = text.strip()
+        if not text:
+            self.custom_melody_validation.hide()
+            return
+        midi_list, bad_token = self._parse_custom_melody_tokens(text)
+        if bad_token is not None:
+            self.custom_melody_validation.setText(f"✗ Invalid token: {bad_token}")
+            self.custom_melody_validation.setStyleSheet(
+                f"color: {Color.DANGER}; font-size: {Font.SMALL}px; "
+                f"background: transparent; padding-left: 4px;")
+            self.custom_melody_validation.show()
+        elif len(midi_list) < 2:
+            self.custom_melody_validation.setText("⚠ Enter at least 2 notes")
+            self.custom_melody_validation.setStyleSheet(
+                f"color: {Color.WARNING}; font-size: {Font.SMALL}px; "
+                f"background: transparent; padding-left: 4px;")
+            self.custom_melody_validation.show()
+        else:
+            self.custom_melody_validation.setText(f"✓ {len(midi_list)} notes")
+            self.custom_melody_validation.setStyleSheet(
+                f"color: {Color.SUCCESS}; font-size: {Font.SMALL}px; "
+                f"background: transparent; padding-left: 4px;")
+            self.custom_melody_validation.show()
+
+    def _on_preview_custom_melody(self):
+        """Play back the custom melody without loading it as the active exercise."""
+        from singing_coach.exercises.models import (
+            Exercise, NoteEvent, ExerciseType, Difficulty,
+        )
         text = self.custom_notes_input.text().strip()
         if not text:
             return
-        from singing_coach.pitch.notes import note_name_to_midi
-        tokens = [t.strip() for t in text.replace(',', ' ').split() if t.strip()]
-        try:
-            midi_list = [note_name_to_midi(t) for t in tokens]
-        except ValueError:
-            self.state_label.setText("Invalid note names — use e.g. C4 E4 G4")
+        midi_list, bad_token = self._parse_custom_melody_tokens(text)
+        if bad_token is not None or len(midi_list) < 2:
+            return
+        preview_ex = Exercise(
+            type=ExerciseType.MELODY,
+            title="Preview",
+            instruction="",
+            events=[NoteEvent(midi, i * 0.5, 0.45) for i, midi in enumerate(midi_list)],
+            difficulty=Difficulty.BEGINNER,
+            tempo_bpm=120,
+            tolerance_cents=50,
+            tags=[],
+        )
+        self.example_player.play_exercise(preview_ex, speak_name=False, drone_enabled=self.drone_check.isChecked())
+
+    def _on_custom_melody(self):
+        """Parse custom note names / MIDI numbers from the input and generate a melody exercise."""
+        text = self.custom_notes_input.text().strip()
+        if not text:
+            return
+        midi_list, bad_token = self._parse_custom_melody_tokens(text)
+        if bad_token is not None:
+            self.state_label.setText(f"Invalid token '{bad_token}' — use e.g. C4 E4 G4 or 60 64 67")
             return
         if len(midi_list) < 2:
             self.state_label.setText("Enter at least 2 notes")
@@ -828,7 +1049,10 @@ class SingingCoachWindow(QWidget):
             return
         if self.current_exercise is not None:
             self.example_player.play_sequence(
-                self.current_exercise, style=self.voice_combo.currentText())
+                self.current_exercise, 
+                style=self.voice_combo.currentText(),
+                drone_enabled=self.drone_check.isChecked()
+            )
 
     def _on_example_started(self):
         self.example_btn.setText("■  Stop")
@@ -895,6 +1119,9 @@ class SingingCoachWindow(QWidget):
         self._last_attempt = attempt
         self._last_report = report
         self.results.show_attempt(report, attempt)
+        
+        # Reveal reference notes if they were hidden (e.g. Ear Training mode)
+        self.monitor.melody_graph.reveal_reference()
 
         feedback = self.coach.coach(report, self.current_exercise, attempt)
         self.coaching.show_feedback(feedback)

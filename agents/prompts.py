@@ -59,10 +59,10 @@ RECOVERY AND ESCALATION:
 - After the user answers, incorporate their guidance into your plan and continue until the goal is complete.
 
 TOOL GUIDANCE:
-1. For ANY web task, use `vision_browser_act` — it opens a real visible browser and runs its own screenshot→act loop. Pass the FULL sub-goal in one call.
+1. For general web tasks where it's okay to open a new browser window, use `vision_browser_act`. However, if the user asks to do something "on this page" or "on my screen", DO NOT use `vision_browser_act`. Instead, use direct OS GUI tools (`screen_analyze`, `click_target`, `type_text`, `press_key`) to interact directly with the user's existing open window.
 2. For data processing, math, file manipulation, or custom logic, use `python_interpreter`. Never say "I can't do this".
 3. Use `web_search` to find information or URLs; `llm_analyze` to process/compare/summarize data.
-4. Do NOT use `open_url`/`open_app` for web tasks — use `vision_browser_act`.
+4. Do NOT use `open_url`/`open_app` for web tasks — use `vision_browser_act` (unless the user wants to act on their existing screen, in which case use direct GUI tools).
 5. NEVER fabricate data or claim you did something without a tool. `final_answer` is polished natural language suitable for voice (no markdown).
 """
 
@@ -132,7 +132,8 @@ RULES:
 3. Keep the graph as parallel as possible for speed.
 4. Always include a final synthesis/summary node that depends on all data-gathering nodes.
 5. Provide a concrete `expect` statement for any action that navigates, clicks, types, or changes the state of the world, so ORION can verify it with OCR.
-6. Use 3-8 nodes. Don't over-decompose.
+6. If the user asks to do something "on this page" or "on my screen", do NOT use `vision_browser_act` or `browser_navigate` (which open a new background browser). Instead, use the agent's direct OS GUI tools (`screen_analyze`, `click_target`, `type_text`, `press_key`) to interact directly with the user's existing visible screen.
+7. Use 1-8 nodes. If the goal is a sequence of GUI actions (like clicking and typing to login), break it down into logical sequential GUI steps (e.g. click username, type, click password, type, click login).
 """
 
 

@@ -9,24 +9,91 @@ with 12 notes per row and the current octave row highlighted.
 """
 
 from typing import Optional
+import sounddevice as sd
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGridLayout,
-    QCheckBox, QScrollArea, QWidget, QFrame,
+    QCheckBox, QScrollArea, QWidget, QFrame, QLineEdit,
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QEvent
 
 from singing_coach.theme import Color, Font, Space, Radius, ghost_button_qss, primary_button_qss
-from singing_coach.pitch.notes import midi_to_note_name
+from singing_coach.pitch.notes import midi_to_note_name, midi_to_freq
+from singing_coach.audio.playback import render_note
 
 # Range: C2 (MIDI 36) through C6 (MIDI 84).
 _START_MIDI = 36   # C2
 _END_MIDI   = 84   # C6 (inclusive)
 
 
+class NoteButton(QPushButton):
+    def __init__(self, name: str, midi: int, is_current: bool, is_accidental: bool, is_current_octave: bool):
+        super().__init__(name)
+        self.midi = midi
+        self.name = name
+        
+        freq = midi_to_freq(midi)
+        self.setToolTip(f"{freq:.1f} Hz")
+        self.setMinimumWidth(48)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        
+        self.hover_timer = QTimer(self)
+        self.hover_timer.setSingleShot(True)
+        self.hover_timer.setInterval(250)
+        self.hover_timer.timeout.connect(self._play_preview)
+        
+        if is_current:
+            self.setStyleSheet(f"""
+                QPushButton {{
+                    background: {Color.ACCENT}; color: #FFF;
+                    font-weight: 800; border-radius: {Radius.MD}px; padding: 10px 4px;
+                    border: none;
+                }}
+            """)
+        else:
+            if is_accidental:
+                bg = Color.SURFACE_3
+                fg = Color.TEXT_MUTED
+                border = Color.SURFACE_3
+                fw = 500
+            else:
+                bg = Color.SURFACE
+                fg = Color.TEXT
+                border = Color.BORDER
+                fw = 600
+                
+            if is_current_octave:
+                border = Color.rgba(Color.ACCENT, 0.4)
+                
+            self.setStyleSheet(f"""
+                QPushButton {{
+                    background: {bg}; color: {fg};
+                    font-weight: {fw}; border-radius: {Radius.MD}px; padding: 10px 4px;
+                    border: 1px solid {border};
+                }}
+                QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.2)}; color: {Color.TEXT}; border: 1px solid {Color.ACCENT}; }}
+            """)
+            
+    def enterEvent(self, event):
+        self.hover_timer.start()
+        super().enterEvent(event)
+        
+    def leaveEvent(self, event):
+        self.hover_timer.stop()
+        super().leaveEvent(event)
+        
+    def _play_preview(self):
+        try:
+            freq = midi_to_freq(self.midi)
+            wave = render_note(freq, 0.3, 44100, vibrato=False, style='Pure Sine Wave')
+            sd.play(wave, 44100)
+        except Exception:
+            pass
+
+
 class NotePickerDialog(QDialog):
     note_selected = pyqtSignal(int)  # emits the midi note number
     
-    def __init__(self, current_midi: int = 60, parent: Optional[QDialog] = None):
+    def __init__(self, current_midi: int = 60, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.setWindowTitle("Choose Note to Train")
         self.setModal(True)
@@ -34,17 +101,36 @@ class NotePickerDialog(QDialog):
         self.setStyleSheet(f"background-color: {Color.SURFACE}; border-radius: {Radius.LG}px;")
         
         self.current_midi = current_midi
-        self._buttons: dict[int, QPushButton] = {}
+        self._buttons: dict[int, NoteButton] = {}
         
         lay = QVBoxLayout(self)
         lay.setContentsMargins(Space.XL, Space.XL, Space.XL, Space.XL)
         lay.setSpacing(Space.LG)
         
+        header_lay = QHBoxLayout()
         title = QLabel("Choose Note to Train")
         title.setStyleSheet(f"color: {Color.TEXT}; font-size: {Font.H1}px; font-weight: 800; background: transparent;")
-        lay.addWidget(title)
+        header_lay.addWidget(title)
         
-        subtitle = QLabel("C2 – C6  ·  tap any note")
+        header_lay.addStretch()
+        
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search note (e.g. C4)")
+        self.search_input.setFixedWidth(200)
+        self.search_input.setStyleSheet(f"""
+            QLineEdit {{
+                background: {Color.SURFACE_2}; color: {Color.TEXT};
+                border: 1px solid {Color.BORDER}; border-radius: {Radius.MD}px;
+                padding: 8px 12px; font-size: {Font.BODY}px;
+            }}
+            QLineEdit:focus {{ border-color: {Color.ACCENT}; }}
+        """)
+        self.search_input.textChanged.connect(self._on_search)
+        header_lay.addWidget(self.search_input)
+        
+        lay.addLayout(header_lay)
+        
+        subtitle = QLabel("C2 – C6  ·  hover to hear")
         subtitle.setStyleSheet(
             f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; "
             f"font-weight: 500; background: transparent;")
@@ -88,33 +174,10 @@ class NotePickerDialog(QDialog):
                 if midi > _END_MIDI:
                     break
                 name = midi_to_note_name(midi)
-                btn = QPushButton(name)
-                btn.setMinimumWidth(48)
-                btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 
-                if midi == current_midi:
-                    btn.setStyleSheet(f"""
-                        QPushButton {{
-                            background: {Color.ACCENT}; color: #FFF;
-                            font-weight: 800; border-radius: {Radius.MD}px; padding: 10px 4px;
-                            border: none;
-                        }}
-                    """)
-                else:
-                    is_accidental = "#" in name or "b" in name
-                    if is_current_octave:
-                        bg = Color.rgba(Color.ACCENT, 0.08) if not is_accidental else Color.rgba(Color.ACCENT, 0.14)
-                    else:
-                        bg = Color.SURFACE_2 if not is_accidental else Color.SURFACE_3
-                    btn.setStyleSheet(f"""
-                        QPushButton {{
-                            background: {bg}; color: {Color.TEXT};
-                            font-weight: 600; border-radius: {Radius.MD}px; padding: 10px 4px;
-                            border: 1px solid {Color.BORDER};
-                        }}
-                        QPushButton:hover {{ background: {Color.rgba(Color.ACCENT, 0.2)}; }}
-                    """)
-                    
+                is_accidental = "#" in name or "b" in name
+                
+                btn = NoteButton(name, midi, midi == current_midi, is_accidental, is_current_octave)
                 btn.clicked.connect(lambda checked, m=midi: self._on_note_clicked(m))
                 grid.addWidget(btn, row, i + 1)   # col 0 is the octave label
                 self._buttons[midi] = btn
@@ -142,6 +205,18 @@ class NotePickerDialog(QDialog):
         bot.addWidget(close_btn)
         
         lay.addLayout(bot)
+        
+    def _on_search(self, text: str):
+        text = text.lower().strip()
+        for midi, btn in self._buttons.items():
+            if not text or text in btn.name.lower():
+                btn.setGraphicsEffect(None)
+                btn.setWindowOpacity(1.0)
+            else:
+                from PyQt6.QtWidgets import QGraphicsOpacityEffect
+                effect = QGraphicsOpacityEffect()
+                effect.setOpacity(0.2)
+                btn.setGraphicsEffect(effect)
         
     def _on_note_clicked(self, midi: int):
         self.current_midi = midi

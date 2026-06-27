@@ -32,6 +32,162 @@ from singing_coach.theme import (
 from singing_coach.ui.components import Card, ScoreCircle, MetricBar, heading, caption
 from singing_coach.scoring.scorer import ScoreReport
 
+import math
+from PyQt6.QtWidgets import QWidget, QTableWidget, QTableWidgetItem, QHeaderView
+from PyQt6.QtCore import Qt, QRectF
+from PyQt6.QtGui import QPainter, QColor, QPen, QBrush, QFont, QPainterPath
+import numpy as np
+
+
+class PitchHistogram(QWidget):
+    """A custom histogram widget for pitch errors."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(200, 150)
+        self.errors = []
+        
+    def set_data(self, errors):
+        self.errors = errors
+        self.update()
+        
+    def clear(self):
+        self.errors = []
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        
+        w, h = self.width(), self.height()
+        
+        # Draw axes
+        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+        p.drawLine(30, 10, 30, h - 30)
+        p.drawLine(30, h - 30, w - 10, h - 30)
+        
+        if not self.errors:
+            p.end()
+            return
+            
+        # Compute histogram
+        counts, edges = np.histogram(self.errors, bins=15, range=(-100, 100))
+        max_count = max(counts) if max(counts) > 0 else 1
+        
+        # Draw bars
+        bar_w = (w - 50) / len(counts)
+        for i, count in enumerate(counts):
+            if count == 0:
+                continue
+            bar_h = (count / max_count) * (h - 50)
+            x = 35 + i * bar_w
+            y = h - 30 - bar_h
+            # ensure minimal gap
+            rect_w = max(1, bar_w - 2)
+            rect = QRectF(x, y, rect_w, bar_h)
+            
+            p.setBrush(QColor(Color.rgba(Color.ACCENT, 0.6)))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(rect, 2, 2)
+            
+        # Draw labels
+        p.setPen(QColor(150, 150, 150, 150))
+        p.setFont(QFont("Inter", 8))
+        p.drawText(QRectF(30, h - 25, 40, 20), Qt.AlignmentFlag.AlignLeft, "-100¢")
+        p.drawText(QRectF(w - 50, h - 25, 40, 20), Qt.AlignmentFlag.AlignRight, "+100¢")
+        p.drawText(QRectF(30, h - 25, w - 40, 20), Qt.AlignmentFlag.AlignCenter, "0¢")
+        
+        p.end()
+
+
+class RadarChart(QWidget):
+    """A 3-axis radar chart for Pitch, Rhythm, Consistency."""
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(180, 180)
+        self.scores = [0.0, 0.0, 0.0]
+        self.overall = 0.0
+        self.labels = ["Pitch", "Rhythm", "Consistency"]
+
+    def set_scores(self, pitch, rhythm, consistency, overall):
+        self.scores = [pitch, rhythm, consistency]
+        self.overall = overall
+        self.update()
+        
+    def reset(self):
+        self.scores = [0.0, 0.0, 0.0]
+        self.overall = 0.0
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        
+        w, h = self.width(), self.height()
+        cx, cy = w / 2, h / 2
+        radius = min(w, h) / 2 - 25
+        
+        # Draw background web
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        num_axes = 3
+        
+        # Draw concentric triangles
+        for i in range(1, 6):
+            r = radius * i / 5
+            poly = QPainterPath()
+            for j in range(num_axes):
+                angle = -math.pi/2 + j * 2 * math.pi / num_axes
+                x = cx + r * math.cos(angle)
+                y = cy + r * math.sin(angle)
+                if j == 0:
+                    poly.moveTo(x, y)
+                else:
+                    poly.lineTo(x, y)
+            poly.closeSubpath()
+            p.drawPath(poly)
+            
+        # Draw axes
+        for j in range(num_axes):
+            angle = -math.pi/2 + j * 2 * math.pi / num_axes
+            x = cx + radius * math.cos(angle)
+            y = cy + radius * math.sin(angle)
+            p.drawLine(int(cx), int(cy), int(x), int(y))
+            
+            # Draw label
+            p.setPen(QColor(255, 255, 255, 180))
+            p.setFont(QFont("Inter", 10, QFont.Weight.Bold))
+            
+            lx = cx + (radius + 15) * math.cos(angle)
+            ly = cy + (radius + 15) * math.sin(angle)
+            
+            rect = QRectF(lx - 40, ly - 10, 80, 20)
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, self.labels[j])
+            
+        # Draw data polygon
+        data_poly = QPainterPath()
+        for j in range(num_axes):
+            angle = -math.pi/2 + j * 2 * math.pi / num_axes
+            val = max(0, min(100, self.scores[j]))
+            r = radius * val / 100
+            x = cx + r * math.cos(angle)
+            y = cy + r * math.sin(angle)
+            if j == 0:
+                data_poly.moveTo(x, y)
+            else:
+                data_poly.lineTo(x, y)
+        data_poly.closeSubpath()
+        
+        p.setPen(QPen(QColor(Color.ACCENT), 2))
+        p.setBrush(QBrush(QColor(Color.rgba(Color.ACCENT, 0.4))))
+        p.drawPath(data_poly)
+        
+        # Draw overall score in center
+        if self.overall > 0:
+            p.setPen(QColor(Color.TEXT))
+            p.setFont(QFont("Inter", 14, QFont.Weight.Bold))
+            p.drawText(QRectF(cx - 30, cy - 15, 60, 30), Qt.AlignmentFlag.AlignCenter, f"{int(self.overall)}")
+            
+        p.end()
+
 
 # ────────────────────────────────────────────────────────────────────
 # Glass metric capsule — QPainter-rendered diagnostic tile
@@ -175,6 +331,10 @@ class ResultsCard(Card):
 
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent, surface=Color.SURFACE)
+        import collections
+        self._session_errors = collections.deque(maxlen=20)
+        self._session_events = collections.deque(maxlen=20)
+        
         b = self.body()
 
         # ── Section header ───────────────────────────────────────────
@@ -184,11 +344,11 @@ class ResultsCard(Card):
         content = QHBoxLayout()
         content.setSpacing(Space.XL)
 
-        # Left: score circle + verdict label.
+        # Left: radar chart + verdict label.
         circle_col = QVBoxLayout()
         circle_col.setSpacing(6)
-        self._circle = ScoreCircle(diameter=168)
-        circle_col.addWidget(self._circle, alignment=Qt.AlignmentFlag.AlignCenter)
+        self._radar = RadarChart()
+        circle_col.addWidget(self._radar, alignment=Qt.AlignmentFlag.AlignCenter)
         self._verdict = caption("", Color.TEXT_MUTED, Font.SMALL)
         self._verdict.setAlignment(Qt.AlignmentFlag.AlignCenter)
         circle_col.addWidget(self._verdict)
@@ -215,6 +375,36 @@ class ResultsCard(Card):
         self._components_lay.setContentsMargins(0, Space.SM, 0, 0)
         self._components_lay.setSpacing(Space.MD)
         b.addWidget(self._components_host)
+
+        # ── Advanced Analytics (Table + Histogram) ────────────────────────
+        self._analytics_container = QWidget()
+        analytics_lay = QHBoxLayout(self._analytics_container)
+        analytics_lay.setContentsMargins(0, Space.MD, 0, 0)
+        
+        # Table
+        self._table = QTableWidget(0, 3)
+        self._table.setHorizontalHeaderLabels(["Target", "Sung", "Error"])
+        self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._table.setStyleSheet("background: rgba(255, 255, 255, 0.05); color: white;")
+        self._table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._table.setMaximumHeight(200)
+        self._table.setMinimumWidth(200)
+        
+        # Histogram
+        self._histogram_plot = PitchHistogram()
+        self._histogram_plot.setMaximumHeight(200)
+        self._histogram_plot.setMinimumWidth(200)
+        
+        hist_lay = QVBoxLayout()
+        hist_lay.addWidget(caption("PITCH ERROR HISTOGRAM (CENTS)"))
+        hist_lay.addWidget(self._histogram_plot)
+        
+        analytics_lay.addWidget(self._table, stretch=1)
+        analytics_lay.addLayout(hist_lay, stretch=1)
+        
+        b.addWidget(self._analytics_container)
 
         # ── Average frequency label ──────────────────────────────────
         self._avg_freq_lbl = QLabel("")
@@ -277,7 +467,7 @@ class ResultsCard(Card):
                 accent=score_color(report.consistency),
             ),
             _GlassCapsule(
-                title="TIME IN TUNE",
+                title="SUNG DURATION",
                 value_text=f"{int(diag.coverage * 100)}%",
                 detail_text=f"{int(diag.coverage * 100)}% of notes hit",
                 accent=score_color(diag.coverage * 100.0),
@@ -293,7 +483,7 @@ class ResultsCard(Card):
 
     def show_placeholder(self):
         """Reset to the neutral "waiting for input" state."""
-        self._circle.reset()
+        self._radar.reset()
         self._verdict.setText("Sing to see your score")
         self._pitch.set_value(0, Color.SURFACE_3)
         self._rhythm.set_value(0, Color.SURFACE_3)
@@ -301,11 +491,13 @@ class ResultsCard(Card):
         self._clear_capsule_grid()
         self._avg_freq_lbl.hide()
         self._message.hide()
+        self._table.setRowCount(0)
+        self._histogram_plot.clear()
 
     def show_report(self, report: ScoreReport):
         """Display a scored report — or an error/invalid message."""
         if not report.valid:
-            self._circle.reset()
+            self._radar.reset()
             self._verdict.setText("—")
             for bar in (self._pitch, self._rhythm, self._consistency):
                 bar.set_value(0, Color.SURFACE_3)
@@ -313,11 +505,13 @@ class ResultsCard(Card):
             self._message.show()
             self._clear_capsule_grid()
             self._avg_freq_lbl.hide()
+            self._table.setRowCount(0)
+            self._histogram_plot.clear()
             return
 
         self._message.hide()
         col = score_color(report.overall)
-        self._circle.set_score(report.overall, col, score_label(report.overall))
+        self._radar.set_scores(report.pitch, report.rhythm, report.consistency, report.overall)
         self._verdict.setText(score_label(report.overall))
         self._pitch.set_value(report.pitch, score_color(report.pitch))
         self._rhythm.set_value(report.rhythm, score_color(report.rhythm))
@@ -340,3 +534,30 @@ class ResultsCard(Card):
         self.show_report(report)
         if attempt.valid:
             self._build_capsules(report)
+            
+            # Update history
+            self._session_events.append(attempt.events)
+            
+            # Gather all events in reverse order (newest first)
+            all_events = []
+            for session in reversed(self._session_events):
+                all_events.extend(session)
+            
+            # Populate Table
+            self._table.setRowCount(len(all_events))
+            import singing_coach.pitch.notes as notes
+            for i, ev in enumerate(all_events):
+                target_str = notes.midi_to_note_name(int(ev.target_midi)) if ev.target_midi else "—"
+                sung_str = notes.midi_to_note_name(int(round(ev.observed_midi))) if ev.observed_midi else "—"
+                err_str = f"{ev.cents_error:+.0f}¢" if ev.cents_error is not None else "—"
+                self._table.setItem(i, 0, QTableWidgetItem(target_str))
+                self._table.setItem(i, 1, QTableWidgetItem(sung_str))
+                self._table.setItem(i, 2, QTableWidgetItem(err_str))
+            
+            # Populate Histogram
+            cents_errors = [e.cents_error for e in attempt.events if e.cents_error is not None]
+            if cents_errors:
+                self._session_errors.append(cents_errors)
+            
+            all_errors = [e for session in self._session_errors for e in session]
+            self._histogram_plot.set_data(all_errors)

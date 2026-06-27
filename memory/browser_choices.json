@@ -1,0 +1,8 @@
+{
+  "github.com": {
+    "continue with apple|continue with google": {
+      "choice": "The user did not respond. Assume the ideal generic situation and proceed.",
+      "count": 1
+    }
+  }
+}

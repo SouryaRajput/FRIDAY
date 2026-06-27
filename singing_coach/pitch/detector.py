@@ -123,6 +123,9 @@ class NumpyYIN(PitchDetector):
 
     def detect_frame(self, frame: np.ndarray, sr: int) -> PitchEstimate:
         frame = np.asarray(frame, dtype=np.float64)
+        if not np.all(np.isfinite(frame)):
+            return PitchEstimate(0.0, 0.0, 0.0, 0.0)
+
         rms = self._rms(frame)
 
         # Reject silence early — cheap and avoids chasing noise.
