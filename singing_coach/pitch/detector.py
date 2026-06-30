@@ -55,7 +55,7 @@ FMIN = 55.0
 FMAX = 1500.0
 
 # A frame quieter than this (linear RMS) is considered silence, not singing.
-SILENCE_RMS = 0.004
+SILENCE_RMS = 0.002
 
 
 # ────────────────────────────────────────────────────────────────────

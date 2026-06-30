@@ -195,13 +195,51 @@ def render_note(f0: float, duration: float, sr: int = SR,
         sub_phase = np.cumsum(2.0 * np.pi * (inst_f0_jittered * 0.5) / sr)
         wave += 0.04 * np.sin(sub_phase)
 
-    else:
-        # ── fallback: clean additive synthesis for Piano/Synth/Sine ─
+    elif style == "Pure Piano":
+        # ── Realistic piano model ───────────────────────────────────
+        # Uses exponential decay per harmonic, inharmonicity, and a
+        # short noise burst simulating the hammer attack.
+        phase = np.cumsum(2.0 * np.pi * inst_f0 / sr)
+        nyquist = sr / 2.0
+        n_harm = min(30, max(1, int(nyquist / f0)))
+
+        # Piano inharmonicity coefficient (higher notes = more inharmonic)
+        B = 0.0004 * (f0 / 261.63) ** 0.5
+
+        wave = np.zeros(n, dtype=np.float64)
+        for h in range(1, n_harm + 1):
+            # Inharmonic partial frequency ratio
+            ratio = h * np.sqrt(1.0 + B * h * h)
+            # Amplitude: piano spectrum rolls off ~1/h with slight bump at h=2-3
+            amp = 1.0 / (h ** 1.2) * (1.3 if h in (2, 3) else 1.0)
+            # Per-harmonic exponential decay (higher harmonics decay faster)
+            decay_rate = 1.5 + h * 0.8
+            decay = np.exp(-t * decay_rate)
+            wave += amp * decay * np.sin(ratio * phase)
+
+        # Hammer attack: short filtered noise burst (first 8ms)
+        attack_n = min(int(0.008 * sr), n)
+        if attack_n > 0:
+            hammer = rng.standard_normal(attack_n) * 0.15
+            hammer *= np.linspace(1.0, 0.0, attack_n)
+            wave[:attack_n] += hammer
+
+    elif style == "Pure Synth":
+        # ── Warm synth: detuned saw-ish with filter ─────────────────
         phase = np.cumsum(2.0 * np.pi * inst_f0 / sr)
         wave = np.sin(phase)
-        wave += 0.40 * np.sin(2.0 * phase)
-        wave += 0.15 * np.sin(3.0 * phase)
-        wave += 0.05 * np.sin(4.0 * phase)
+        wave += 0.50 * np.sin(2.0 * phase)
+        wave += 0.25 * np.sin(3.0 * phase)
+        wave += 0.12 * np.sin(4.0 * phase)
+        wave += 0.06 * np.sin(5.0 * phase)
+        # Slight detune layer for warmth
+        phase2 = np.cumsum(2.0 * np.pi * (inst_f0 * 1.003) / sr)
+        wave += 0.3 * np.sin(phase2)
+
+    else:
+        # ── Pure Sine Wave ──────────────────────────────────────────
+        phase = np.cumsum(2.0 * np.pi * inst_f0 / sr)
+        wave = np.sin(phase)
 
     # ── amplitude envelope & normalisation ──────────────────────────
     wave *= _amp_envelope(n, sr, attack=0.065, release=0.15)
@@ -413,43 +451,13 @@ class CortesiaVoiceEngine:
     @classmethod
     def generate_exercise(cls, exercise: Exercise, style: str = "Human Vocal Ah", sr: int = SR, drone: bool = False) -> np.ndarray:
         """
-        Generate the actual singing reference audio using Cartesia API via pitch-shifted caching.
-        Fallback to our legacy source-filter model if the API is offline.
+        Generate the actual singing reference audio.
+        
+        All styles (both vocal and instrumental) use the local
+        synthesizer directly. This provides zero latency and prevents
+        the 'chipmunk/monster' pitch-shifting artifacts that occur
+        when resampling TTS audio.
         """
-        base_wave = cls._get_base_ah()
-        if base_wave is not None:
-            total = max([ev.start + ev.duration for ev in exercise.events]) if exercise.events else 0.0
-            buf = np.zeros(int((total + 0.2) * sr), dtype=np.float32)
-            
-            for ev in exercise.events:
-                ratio = ev.frequency / cls._base_ah_f0
-                
-                x = np.arange(len(base_wave))
-                x_new = np.arange(0, len(base_wave) - 1, ratio)
-                shifted = np.interp(x_new, x, base_wave).astype(np.float32)
-                
-                target_len = int(ev.duration * sr)
-                note = np.zeros(target_len, dtype=np.float32)
-                
-                if len(shifted) >= target_len:
-                    note = shifted[:target_len]
-                else:
-                    # Just tile forwards if it's somehow still too short
-                    reps = int(np.ceil(target_len / len(shifted)))
-                    tiled = np.tile(shifted, reps)
-                    note = tiled[:target_len]
-                    
-                note *= _amp_envelope(target_len, sr, attack=0.05, release=0.1)
-                
-                start = int(ev.start * sr)
-                end = start + target_len
-                buf[start:end] += note
-                
-            m = np.max(np.abs(buf))
-            if m > 0:
-                buf *= 0.85 / m
-            return buf
-            
         return render_exercise(exercise, sr, style=style, drone=drone)
 
 
@@ -498,23 +506,21 @@ class ExamplePlayer(QObject):
         """Render and play the exercise. Any current playback is stopped first."""
         if not _SD:
             return
-        if style is not None:
-            self.set_style(style)
+        play_style = style if style is not None else self._style
         self.stop()
         self._stop.clear()
         self._thread = threading.Thread(
-            target=self._run, args=(exercise, speak_name, self._style, drone_enabled), daemon=True)
+            target=self._run, args=(exercise, speak_name, play_style, drone_enabled), daemon=True)
         self._thread.start()
 
     def play_sequence(self, exercise: Exercise, style: Optional[str] = None, drone_enabled: bool = False) -> None:
         if not _SD:
             return
-        if style is not None:
-            self.set_style(style)
+        play_style = style if style is not None else self._style
         self.stop()
         self._stop.clear()
         self._thread = threading.Thread(
-            target=self._run_sequence, args=(exercise, self._style, drone_enabled), daemon=True)
+            target=self._run_sequence, args=(exercise, play_style, drone_enabled), daemon=True)
         self._thread.start()
 
     def _wait_playback(self, delay_after: float = 0.0):

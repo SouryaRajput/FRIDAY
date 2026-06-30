@@ -30,6 +30,7 @@ import numpy as np
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QSizePolicy,
     QComboBox, QStackedWidget, QScrollArea, QFrame, QLineEdit, QCheckBox,
+    QBoxLayout,
 )
 from PyQt6.QtCore import Qt, QTimer, QThread, pyqtSignal, QObject
 
@@ -108,7 +109,7 @@ class SingingCoachWindow(QWidget):
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.setWindowTitle("ORION Singing Coach")
-        self.setMinimumSize(1120, 760)
+        self.setMinimumSize(600, 500)
         # self.setStyleSheet(f"background-color: {Color.BG};")
 
         # -- static background --
@@ -235,10 +236,12 @@ class SingingCoachWindow(QWidget):
         
         def _wrap_scroll(widget):
             widget.setStyleSheet(widget.styleSheet() + "; background: transparent;")
+            widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
             scroll = QScrollArea()
             scroll.setWidget(widget)
             scroll.setWidgetResizable(True)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             scroll.setFrameShape(QFrame.Shape.NoFrame)
             scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
             return scroll
@@ -247,14 +250,43 @@ class SingingCoachWindow(QWidget):
 
         training = QWidget()
         training.setStyleSheet("background: transparent;")
+        training.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         training_root = QVBoxLayout(training)
         training_root.setContentsMargins(0, 0, 0, 0)
-        body = QHBoxLayout()
-        body.setSpacing(Space.LG)
+        
+        class ResponsiveSplit(QWidget):
+            def __init__(self, left_col, right_col, parent=None):
+                super().__init__(parent)
+                self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                self.lay = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+                from PyQt6.QtWidgets import QLayout
+                self.lay.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+                self.lay.setContentsMargins(0, 0, 0, 0)
+                self.lay.setSpacing(Space.LG)
+                self.lay.addLayout(left_col, stretch=6)
+                self.lay.addLayout(right_col, stretch=5)
+                
+            def minimumSizeHint(self):
+                from PyQt6.QtCore import QSize
+                # Bypass the layout's calculated minimum width which is ~1200px in horizontal mode
+                return QSize(300, 300)
+                
+            def sizeHint(self):
+                from PyQt6.QtCore import QSize
+                return QSize(300, 300)
+                
+            def resizeEvent(self, event):
+                super().resizeEvent(event)
+                # Stack vertically if window gets too narrow
+                if self.width() < 900:
+                    if self.lay.direction() != QBoxLayout.Direction.TopToBottom:
+                        self.lay.setDirection(QBoxLayout.Direction.TopToBottom)
+                else:
+                    if self.lay.direction() != QBoxLayout.Direction.LeftToRight:
+                        self.lay.setDirection(QBoxLayout.Direction.LeftToRight)
 
-        body.addLayout(self._build_left_column(), stretch=6)
-        body.addLayout(self._build_right_column(), stretch=5)
-        training_root.addLayout(body)
+        body = ResponsiveSplit(self._build_left_column(), self._build_right_column())
+        training_root.addWidget(body)
         
         self.pages.addWidget(_wrap_scroll(training))
         self.pages.addWidget(_wrap_scroll(self.song_panel))
@@ -486,8 +518,8 @@ class SingingCoachWindow(QWidget):
         self.custom_melody_row.hide()
         b.addWidget(self.custom_melody_row)
 
-        # --- Buttons ---
-        ex_row = QHBoxLayout()
+        # --- Playback Controls ---
+        playback_row = QHBoxLayout()
         self.example_btn = QPushButton("▶  Hear Example")
         self.example_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.example_btn.setStyleSheet(f"""
@@ -544,23 +576,27 @@ class SingingCoachWindow(QWidget):
             QCheckBox::indicator:checked {{ background: {Color.ACCENT}; border: 1px solid {Color.ACCENT}; }}
         """)
 
-        ex_row.addWidget(self.example_btn)
-        ex_row.addWidget(self.voice_combo)
-        ex_row.addWidget(self.drone_check)
-        ex_row.addStretch()
+        playback_row.addWidget(self.example_btn)
+        playback_row.addWidget(self.voice_combo)
+        playback_row.addWidget(self.drone_check)
+        playback_row.addStretch()
         
-        # Mic + state moved to horizontal right of buttons
+        # --- Recording Controls ---
+        record_row = QHBoxLayout()
         self.mic = MicButton(diameter=48)  # much smaller mic button to act as a record toggle
         self.mic.clicked.connect(self._on_mic_clicked)
-        ex_row.addWidget(self.mic)
+        record_row.addWidget(self.mic)
         
         self.state_label = QLabel("Tap to start")
         self.state_label.setStyleSheet(
             f"color: {Color.TEXT_MUTED}; font-size: {Font.BODY}px; "
             f"font-weight: 600; background: transparent;")
-        ex_row.addWidget(self.state_label)
+        record_row.addWidget(self.state_label)
+        record_row.addStretch()
         
-        b.addLayout(ex_row)
+        b.addLayout(playback_row)
+        b.addSpacing(Space.MD)
+        b.addLayout(record_row)
 
         self.guidance_label = QLabel("Listen, then match the target")
         self.guidance_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -596,16 +632,19 @@ class SingingCoachWindow(QWidget):
         return col
 
     def _on_piano_note(self, midi: int):
-        from singing_coach.exercises.models import Exercise, ExerciseType, NoteEvent, Difficulty
-        # Play the note using ExamplePlayer
-        ex = Exercise(
-            type=ExerciseType.SINGLE_NOTE,
-            difficulty=Difficulty.BEGINNER,
-            title="Piano Note",
-            instruction="",
-            events=[NoteEvent(midi=midi, start=0.0, duration=0.6)]
-        )
-        self.example_player.play_exercise(ex, speak_name=False, drone_enabled=False)
+        """Play a piano note instantly — bypasses ExamplePlayer for zero latency."""
+        import threading
+        def _play():
+            try:
+                import sounddevice as sd
+                from singing_coach.audio.playback import render_note
+                from singing_coach.pitch.notes import midi_to_freq
+                freq = midi_to_freq(midi)
+                wave = render_note(freq, 0.6, sr=44100, vibrato=False, style="Pure Piano")
+                sd.play(wave, 44100)
+            except Exception:
+                pass
+        threading.Thread(target=_play, daemon=True).start()
 
     def _build_right_column(self) -> QVBoxLayout:
         col = QVBoxLayout()

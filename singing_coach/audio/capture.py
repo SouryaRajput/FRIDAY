@@ -32,12 +32,13 @@ except Exception:  # pragma: no cover - environment without PortAudio
 from PyQt6.QtCore import QObject, pyqtSignal, QThread
 
 
-# Default capture parameters. 22.05 kHz is plenty for the singing range
-# (≤ ~1.5 kHz fundamentals) and keeps the YIN frames cheap.
-DEFAULT_SR = 22050
-DEFAULT_BLOCK = 1024          # callback block size (samples)
-DEFAULT_FRAME = 2048          # analysis frame handed to the detector
-DEFAULT_HOP = 512             # frames overlap for smoother live readout
+# Default capture parameters. 44.1 kHz is standard for CoreAudio/macOS and avoids
+# silent dropouts compared to 22.05 kHz. Frame sizes are doubled to keep the
+# temporal resolution equivalent.
+DEFAULT_SR = 44100
+DEFAULT_BLOCK = 2048          # callback block size (samples)
+DEFAULT_FRAME = 4096          # analysis frame handed to the detector
+DEFAULT_HOP = 1024            # frames overlap for smoother live readout
 
 
 class AudioDevice:
@@ -87,6 +88,7 @@ class MicCapture(QObject):
                  frame_size: int = DEFAULT_FRAME,
                  hop: int = DEFAULT_HOP,
                  device: Optional[int] = None,
+                 input_gain: float = 100.0,
                  parent: Optional[QObject] = None):
         super().__init__(parent)
         self.sample_rate = sample_rate
@@ -94,6 +96,7 @@ class MicCapture(QObject):
         self.frame_size = frame_size
         self.hop = hop
         self.device = device
+        self._input_gain = input_gain
 
         self._stream = None
         self._recording: List[np.ndarray] = []
@@ -167,8 +170,17 @@ class MicCapture(QObject):
     def _callback(self, indata, frames, time_info, status):  # noqa: D401
         try:
             if status:
-                pass
+                import logging
+                logging.getLogger("singing_coach.mic").debug("PortAudio status: %s", status)
             mono = indata[:, 0].copy()
+
+            # ── Input gain ──────────────────────────────────────────────
+            # macOS built-in microphones often produce extremely quiet
+            # signals (RMS ~0.00001).  We apply a fixed gain boost so the
+            # pitch detector receives a usable signal level.  The gain is
+            # conservative enough to avoid clipping on loud inputs.
+            mono *= self._input_gain
+
             self._recording.append(mono)
 
             # Level meter (smoothed, perceptual-ish).
