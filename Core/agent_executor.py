@@ -120,7 +120,10 @@ def is_command_safe(command: str) -> bool:
     cmd_stripped = command.strip()
     if not cmd_stripped or any(token in cmd_stripped for token in SHELL_CONTROL_TOKENS):
         return False
-    return any(cmd_stripped.startswith(prefix) for prefix in SAFE_PREFIXES)
+    from Core.security import SecurityPolicy, SecurityTier
+    policy = SecurityPolicy()
+    decision = policy.evaluate(cmd_stripped)
+    return decision.is_autonomous and decision.tier == SecurityTier.TIER_0_READ_ONLY
 
 
 def execute_command(command: str, timeout: int = 30) -> dict:
