@@ -384,34 +384,45 @@ RULES:
             print(f"[Web Action Parse Error] {e}")
             # Fall through to normal intent router
 
-    # 2. Intent Router (Keyword Heuristic to save 1000ms)
-    # Only run the heavy LLM intent router if trigger words are present
-    trigger_words = [
-        "screen", "click", "type", "press", "read", "look", 
-        "open", "launch", "close", "workspace", 
-        "study", "simulate", "animate", "teach",
-        "sing", "singing", "vocal", "vocals", "warm up", "warmup", "pitch",
-        "client", "clients", "prospect", "prospects", "lead", "leads",
-        "outreach", "follow up", "follow ups", "follow-up", "customers",
-        "search", "news", "weather", 
-        "server", "deploy", "dns", "database", "check",
-        "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
-        "extract", "download", "solve", "execute", "run", "calculate", "analyze", "parse", "process",
-        "play", "watch", "stream",
-        "deep research", "research deeply", "research mode", "plan", "compare", "cheapest", "budget", "flights", "hotels",
-        "analyse", "investigate", "who is", "detective", "hook", "suggest a reply", "this person", "this company",
-        "worth investing", "stock", "research"
-    ]
+    # 2. Hybrid Cascaded Router (<50ms target)
+    from Core.router.hybrid_router import router as hybrid_router
+    route_decision = hybrid_router.route(text)
     
-    needs_router = any(word in text.lower() for word in trigger_words)
-    
-    if needs_router:
-        from Core.intent import classify_intent
-        intent_data = classify_intent(text)
-        tracker.mark_checkpoint("Intent Router (LLM)")
-    else:
+    if route_decision.mode == "FAST" and route_decision.category in ("question", "conversation"):
         intent_data = {"intent": "general", "target": "", "action_type": ""}
-        tracker.mark_checkpoint("Intent Router (Skipped)")
+        tracker.mark_checkpoint("Hybrid Router (Fast <15ms)")
+    elif route_decision.mode == "COMPLEX" and route_decision.category == "coding_project":
+        goal_text = route_decision.task_spec.get("goal", text)
+        intent_data = {"intent": "agentic_task", "target": goal_text, "action_type": "coding"}
+        tracker.mark_checkpoint("Hybrid Router (Complex)")
+    else:
+        # Fallback to domain classifier for specific V2 tools (singing, study, client hunter, etc.)
+        trigger_words = [
+            "screen", "click", "type", "press", "read", "look", 
+            "open", "launch", "close", "workspace", 
+            "study", "simulate", "animate", "teach",
+            "sing", "singing", "vocal", "vocals", "warm up", "warmup", "pitch",
+            "client", "clients", "prospect", "prospects", "lead", "leads",
+            "outreach", "follow up", "follow ups", "follow-up", "customers",
+            "search", "news", "weather", 
+            "server", "deploy", "dns", "database", "check",
+            "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
+            "extract", "download", "solve", "execute", "run", "calculate", "analyze", "parse", "process",
+            "play", "watch", "stream",
+            "deep research", "research deeply", "research mode", "plan", "compare", "cheapest", "budget", "flights", "hotels",
+            "analyse", "investigate", "who is", "detective", "hook", "suggest a reply", "this person", "this company",
+            "worth investing", "stock", "research"
+        ]
+        
+        needs_router = any(word in text.lower() for word in trigger_words)
+        
+        if needs_router:
+            from Core.intent import classify_intent
+            intent_data = classify_intent(text)
+            tracker.mark_checkpoint("Intent Router (LLM)")
+        else:
+            intent_data = {"intent": "general", "target": "", "action_type": ""}
+            tracker.mark_checkpoint("Intent Router (Skipped)")
         
     intent = intent_data.get("intent", "general")
     target = intent_data.get("target", "")

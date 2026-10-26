@@ -1,0 +1,149 @@
+"""
+Tier 0 In-Process Fast Intent Classifier
+Executes in under 10 ms on CPU without network calls.
+Distinguishes between Fast Questions/Conversations and Complex Engineering/Agent Tasks.
+"""
+
+import re
+import time
+from typing import Dict, Any, Tuple, Optional
+
+
+class FastIntentClassifier:
+    """
+    Syntactic and semantic classifier for ultrafast intent triage.
+    """
+
+    # Multi-step or engineering action indicators
+    COMPLEX_INDICATORS = [
+        r'\b(inspect|audit|analyze|investigate)\b.*\b(page|ui|code|project|workspace|app|defect|bug)\b',
+        r'\b(direct|instruct|guide)\b.*\b(coding agent|agent|developer|vscode|vs code)\b',
+        r'\b(refactor|rewrite|rearchitect|implement|build)\b.*\b(system|feature|module|endpoint|frontend|backend)\b',
+        r'\b(compare|benchmark)\b.*\b(with|against|competitor|alternative)\b',
+        r'\bfind clients\b|\bclient hunter\b|\blead gen\b|\bprospects\b',
+        r'\bdeep research\b|\bresearch deeply\b',
+        r'\band then\b.*\b(fix|update|change|push|deploy|run)\b',
+        r'\b(deploy|migration|database schema|dns record)\b',
+    ]
+
+    # Lightweight single-action indicators
+    LIGHTWEIGHT_ACTIONS = [
+        (r'^(open|launch)\s+([a-zA-Z0-9_\- ]+)$', 'open_app'),
+        (r'^(close|quit)\s+([a-zA-Z0-9_\- ]+)$', 'close_app'),
+        (r'\b(what time is it|current time|what is the date|today\'s date)\b', 'time_query'),
+        (r'\b(weather in|temperature in|forecast)\b', 'weather_query'),
+        (r'^(mute|unmute|stop speaking|quiet|shut up|pause speech)$', 'speech_control'),
+    ]
+
+    # Common greetings and casual conversation
+    CASUAL_GREETINGS = [
+        r'^(hi|hello|hey|good morning|good afternoon|good evening|howdy|sup)\b',
+        r'^(how are you|how is it going|what\'s up|how you doing)\b',
+        r'^(thank you|thanks|bye|goodbye|see you|good night)\b',
+    ]
+
+    # Standard informational questions (Mode 1 Fast Path)
+    QUESTION_STARTERS = [
+        r'^(what|who|when|where|why|how|which|whose|whom)\b',
+        r'^(can you explain|tell me about|define|meaning of|what is|what are)\b',
+        r'^(do you know|is it true that|calculate|summarize)\b',
+    ]
+
+    def classify(self, text: str, context: Optional[list] = None) -> Dict[str, Any]:
+        """
+        Classifies user utterance into category, mode, task_spec, and confidence score.
+        """
+        t0 = time.perf_counter()
+        clean = text.strip()
+        lower = clean.lower()
+        words = lower.split()
+
+        # 1. Check for Complex Engineering / Multi-step Tasks
+        for pattern in self.COMPLEX_INDICATORS:
+            if re.search(pattern, lower, re.IGNORECASE):
+                # Extract workspace or project if mentioned
+                workspace = None
+                # Prioritize inspect/audit/in <Target>
+                ws_match = re.search(r'\b(?:inspect|audit|analyze|investigate|project|repo|workspace)\s+([A-Za-z0-9_\-]+)\b', clean, re.IGNORECASE)
+                if ws_match:
+                    workspace = ws_match.group(1)
+                else:
+                    ws_match = re.search(r'\b(?:of|for)\s+([A-Za-z0-9_\-]+)\b', clean, re.IGNORECASE)
+                    if ws_match:
+                        workspace = ws_match.group(1)
+
+                return {
+                    "mode": "COMPLEX",
+                    "category": "coding_project" if any(w in lower for w in ["code", "coding", "agent", "bug", "ui", "page", "vscode"]) else "task",
+                    "fast_path_action": None,
+                    "task_spec": {
+                        "goal": clean,
+                        "target_workspace": workspace,
+                        "requires_planning": True,
+                        "consequential": any(w in lower for w in ["delete", "deploy", "push", "drop", "destroy"])
+                    },
+                    "confidence": 0.95,
+                    "duration_ms": (time.perf_counter() - t0) * 1000
+                }
+
+        # 2. Check for Lightweight Tool Actions
+        for pattern, action_name in self.LIGHTWEIGHT_ACTIONS:
+            match = re.search(pattern, lower)
+            if match:
+                target = match.group(2) if match.lastindex and match.lastindex >= 2 else ""
+                return {
+                    "mode": "FAST",
+                    "category": "lightweight_tool",
+                    "fast_path_action": action_name,
+                    "task_spec": {"action": action_name, "target": target},
+                    "confidence": 0.98,
+                    "duration_ms": (time.perf_counter() - t0) * 1000
+                }
+
+        # 3. Check for Casual Greeting / Small Talk
+        for pattern in self.CASUAL_GREETINGS:
+            if re.search(pattern, lower):
+                return {
+                    "mode": "FAST",
+                    "category": "conversation",
+                    "fast_path_action": None,
+                    "task_spec": {},
+                    "confidence": 0.95,
+                    "duration_ms": (time.perf_counter() - t0) * 1000
+                }
+
+        # 4. Check for Informational Questions (Fast conversational mode)
+        for pattern in self.QUESTION_STARTERS:
+            if re.search(pattern, lower):
+                # Ensure it's not a multi-step task phrased as a question
+                if not any(w in lower for w in ["and then", "direct my", "fix the", "execute this"]):
+                    return {
+                        "mode": "FAST",
+                        "category": "question",
+                        "fast_path_action": None,
+                        "task_spec": {},
+                        "confidence": 0.92,
+                        "duration_ms": (time.perf_counter() - t0) * 1000
+                    }
+
+        # 5. Short or Ambiguous utterances
+        if len(words) <= 2:
+            confidence = 0.65 if words else 0.0
+            return {
+                "mode": "FAST" if len(words) > 0 else "CLARIFY",
+                "category": "conversation" if len(words) > 0 else "unknown",
+                "fast_path_action": None,
+                "task_spec": {},
+                "confidence": confidence,
+                "duration_ms": (time.perf_counter() - t0) * 1000
+            }
+
+        # 6. Default to Fast conversational response with moderate confidence
+        return {
+            "mode": "FAST",
+            "category": "conversation",
+            "fast_path_action": None,
+            "task_spec": {},
+            "confidence": 0.85,
+            "duration_ms": (time.perf_counter() - t0) * 1000
+        }
