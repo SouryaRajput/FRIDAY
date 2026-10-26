@@ -171,7 +171,7 @@ def _llm_analyze(prompt: str, data: str = "") -> str:
         )
         return response.choices[0].message.content.strip()
     except Exception as e:
-        return f"LLM analysis error: {e}"
+        return f"Error: LLM analysis error: {e}"
 
 
 def _speak_to_user(message: str) -> str:

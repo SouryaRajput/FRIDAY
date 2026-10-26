@@ -26,3 +26,6 @@ cache/
 *.wav
 *.mp3
 dummy.wav
+
+# Local task store
+memory/tasks.db

@@ -32,3 +32,4 @@ class BaseProvider(ABC):
     ) -> ProviderResponse:
         """Execute chat completion synchronously."""
         pass
+

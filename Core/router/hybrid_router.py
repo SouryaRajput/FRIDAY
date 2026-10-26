@@ -71,3 +71,4 @@ class HybridRouter:
 
 # Global router singleton
 router = HybridRouter()
+

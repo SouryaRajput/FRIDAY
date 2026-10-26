@@ -275,3 +275,4 @@ def _build_default_gateway() -> ModelProviderGateway:
     return gw
 
 default_gateway = _build_default_gateway()
+

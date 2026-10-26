@@ -37,3 +37,4 @@ class MCPResponse(MCPMessage):
     @property
     def is_error(self) -> bool:
         return self.error is not None
+

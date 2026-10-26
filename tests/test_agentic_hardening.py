@@ -50,6 +50,7 @@ class TaskGraphTests(unittest.TestCase):
                 TaskNode("a", "Fails", "test_fail"),
                 TaskNode("b", "Blocked", "test_echo", {"value": "{ref:a}"}, ["a"]),
             ],
+            repair_budget=0,
         )
         graph.execute()
         self.assertEqual(graph.nodes["a"].status, "failed")

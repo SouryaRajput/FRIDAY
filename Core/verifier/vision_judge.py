@@ -67,3 +67,4 @@ Return ONLY this JSON:
             return {"verdict": "NOT_VERIFIED", "confidence": 0.5, "reason": f"Visual judgment failed: {e}"}
 
         return {"verdict": "NOT_VERIFIED", "confidence": 0.5, "reason": "Judge returned unstructured response"}
+
