@@ -14,15 +14,11 @@ OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
 
 MAX_STEPS = 25
 
-# ─── User Credentials (from .env) ───
-USER_EMAIL = os.environ.get("ORION_USER_EMAIL", "souryarajput11@gmail.com")
-# Password array (ordered by priority)
-USER_PASSWORDS = [
-    "GreatSourya@7070",
-    "TheGreatSourya@7070",
-    "Sourya@123",
-    "sourya@123"
-]
+# ─── User Credentials (managed safely via Core.security) ───
+from Core.security import get_user_credentials
+_user_creds = get_user_credentials()
+USER_EMAIL = _user_creds["email"]
+USER_PASSWORDS = _user_creds["passwords"]
 
 # ─── Choice Pattern Learning DB ───
 CHOICES_DB_FILE = Path(__file__).parent.parent / "memory" / "browser_choices.json"
