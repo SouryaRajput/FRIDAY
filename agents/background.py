@@ -128,6 +128,16 @@ class BackgroundManager:
             execution_mode=execution_mode
         )
 
+        try:
+            from Core.storage import default_task_store
+            default_task_store.create_task(
+                goal=goal,
+                acceptance_criteria="Automated completion",
+                task_id=task_id
+            )
+        except Exception:
+            pass
+
         def _worker():
             try:
                 with cls._lock:
@@ -135,6 +145,12 @@ class BackgroundManager:
                         return
                     task.status = "running"
                 print(f"[BG] Task '{task.name}' ({task.id}) started.")
+
+                try:
+                    from Core.storage import default_task_store
+                    default_task_store.update_task_status(task.id, "running")
+                except Exception:
+                    pass
 
                 if task.execution_mode == "graph":
                     from agents.task_graph import execute_goal_as_graph

@@ -38,11 +38,14 @@ class TaskGraph:
     running independent nodes in parallel via a thread pool.
     """
 
-    def __init__(self, goal: str, nodes: list, ask_fn=None, repair_budget: int = 3):
+    def __init__(self, goal: str, nodes: list, ask_fn=None, repair_budget: int = 3, task_id: Optional[str] = None, store=None):
         self.goal = goal
         self._validate_nodes(nodes)
         self.nodes = {n.id: n for n in nodes}
         self.output_registry = {}  # node_id → output
+        for n in nodes:
+            if n.status == "done" and n.output is not None:
+                self.output_registry[n.id] = n.output
         self._lock = threading.Lock()
         self.cancelled = False
         # Self-healing: how many times we may splice in repair steps, and which
@@ -51,6 +54,56 @@ class TaskGraph:
         self._repair_budget = max(0, repair_budget)
         self._repairs_used = 0
         self._repaired = set()
+        self.task_id = task_id
+        self.store = store
+
+    def save_checkpoint(self):
+        """Save graph snapshot and node states to persistent TaskStore if configured."""
+        if not self.store or not self.task_id:
+            return
+        for node in self.nodes.values():
+            self.store.save_node(
+                node_id=node.id,
+                task_id=self.task_id,
+                title=node.description,
+                tool=node.tool,
+                input_data=node.tool_input,
+                dependencies=node.depends_on,
+                status=node.status,
+                output=node.output,
+                error=node.error
+            )
+        snapshot = {
+            "goal": self.goal,
+            "nodes": {n.id: {"status": n.status, "output": str(n.output) if n.output else None} for n in self.nodes.values()},
+            "repairs_used": self._repairs_used
+        }
+        self.store.create_checkpoint(self.task_id, snapshot)
+
+    @classmethod
+    def load_from_store(cls, task_id: str, store=None) -> "TaskGraph":
+        """Load an existing task graph from persistent TaskStore for crash recovery or resumption."""
+        if store is None:
+            from Core.storage import default_task_store
+            store = default_task_store
+        task_data = store.get_task(task_id)
+        if not task_data:
+            raise ValueError(f"Task '{task_id}' not found in store")
+        node_records = store.get_nodes_for_task(task_id)
+        nodes = []
+        for r in node_records:
+            node = TaskNode(
+                id=r["id"],
+                description=r["title"],
+                tool=r["tool"],
+                tool_input=r.get("input_data", {}),
+                depends_on=r.get("dependencies", []),
+                status=r.get("status", "pending"),
+                output=r.get("output"),
+                error=r.get("error")
+            )
+            nodes.append(node)
+        return cls(goal=task_data["goal"], nodes=nodes, task_id=task_id, store=store)
 
     @staticmethod
     def _validate_nodes(nodes: list):
@@ -155,6 +208,21 @@ class TaskGraph:
         node.status = "running"
         print(f"[GRAPH] Running: {node.id} — {node.description}")
 
+        if self.store and self.task_id:
+            try:
+                self.store.save_node(
+                    node_id=node.id,
+                    task_id=self.task_id,
+                    title=node.description,
+                    tool=node.tool,
+                    input_data=node.tool_input,
+                    dependencies=node.depends_on,
+                    status="running"
+                )
+                self.store.append_event(self.task_id, "node_started", {"node_id": node.id, "tool": node.tool}, node_id=node.id)
+            except Exception as ex:
+                print(f"[GRAPH] Store logging error: {ex}")
+
         try:
             resolved_input = self._resolve_refs(node.tool_input)
             result = ToolRegistry.execute(node.tool, **resolved_input)
@@ -176,12 +244,56 @@ class TaskGraph:
             with self._lock:
                 self.output_registry[node.id] = result
 
+            if self.store and self.task_id:
+                try:
+                    self.store.save_node(
+                        node_id=node.id,
+                        task_id=self.task_id,
+                        title=node.description,
+                        tool=node.tool,
+                        input_data=node.tool_input,
+                        dependencies=node.depends_on,
+                        status="done",
+                        output=result
+                    )
+                    self.store.append_event(
+                        self.task_id,
+                        "node_completed",
+                        {"node_id": node.id, "status": "done", "output": str(result)[:300]},
+                        node_id=node.id
+                    )
+                    self.save_checkpoint()
+                except Exception as ex:
+                    print(f"[GRAPH] Store checkpoint error: {ex}")
+
             print(f"[GRAPH] Done: {node.id} ({str(result)[:80]}...)")
             return result
 
         except Exception as e:
             node.status = "failed"
             node.error = str(e)
+            if self.store and self.task_id:
+                try:
+                    self.store.save_node(
+                        node_id=node.id,
+                        task_id=self.task_id,
+                        title=node.description,
+                        tool=node.tool,
+                        input_data=node.tool_input,
+                        dependencies=node.depends_on,
+                        status="failed",
+                        error=str(e)
+                    )
+                    self.store.append_event(
+                        self.task_id,
+                        "node_failed",
+                        {"node_id": node.id, "status": "failed", "error": str(e)},
+                        node_id=node.id
+                    )
+                    self.save_checkpoint()
+                except Exception as ex:
+                    print(f"[GRAPH] Store error logging failed: {ex}")
+
             print(f"[GRAPH] Failed: {node.id} — {e}")
             return f"Error: {e}"
 
@@ -306,9 +418,6 @@ class TaskGraph:
         return True
 
     def _request_repair(self, node: TaskNode) -> Optional[dict]:
-        api_key = os.getenv("OPENROUTER_API_KEY")
-        if not api_key:
-            return None
         from agents.tool_registry import ToolRegistry
         from agents.prompts import get_repair_prompt
         done_outputs = "\n".join(
@@ -317,18 +426,16 @@ class TaskGraph:
                 f"  tool={node.tool}\n  input={json.dumps(node.tool_input)[:400]}\n  error={node.error}\n\n"
                 f"OUTPUTS ALREADY AVAILABLE:\n{done_outputs[:2000]}")
         try:
-            response = requests.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={"model": "google/gemini-2.5-flash",
-                      "messages": [{"role": "system", "content": get_repair_prompt(ToolRegistry.get_tool_descriptions())},
-                                   {"role": "user", "content": user}],
-                      "temperature": 0.3, "max_tokens": 1200,
-                      "response_format": {"type": "json_object"}},
-                timeout=25,
+            from Core.providers import default_gateway
+            response = default_gateway.complete(
+                tier="complex",
+                messages=[
+                    {"role": "system", "content": get_repair_prompt(ToolRegistry.get_tool_descriptions())},
+                    {"role": "user", "content": user}
+                ],
+                temperature=0.3
             )
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"].strip()
+            content = response.content.strip()
             content = re.sub(r'```json\s*', '', content)
             content = re.sub(r'```\s*', '', content)
             match = re.search(r'\{[\s\S]*\}', content)
@@ -390,6 +497,14 @@ class TaskGraph:
         elapsed = time.time() - start
         done_count = sum(1 for n in self.nodes.values() if n.status == "done")
         print(f"[GRAPH] Complete: {done_count}/{len(self.nodes)} nodes in {elapsed:.1f}s")
+
+        if self.store and self.task_id:
+            final_status = "done" if all(n.status == "done" for n in self.nodes.values()) else "failed"
+            try:
+                self.store.update_task_status(self.task_id, final_status)
+                self.save_checkpoint()
+            except Exception as ex:
+                print(f"[GRAPH] Failed to finalize task status in store: {ex}")
 
         return self.output_registry
 
