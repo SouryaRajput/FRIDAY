@@ -32,6 +32,36 @@ class TaskNode:
     expect: Optional[str] = None
 
 
+def check_action_stagnation(action_history: list, threshold: int = 3) -> bool:
+    """
+    Detect repetitive or circular failing actions.
+    Returns True if the last `threshold` actions share identical signatures and failed.
+    """
+    if not action_history or len(action_history) < threshold:
+        return False
+
+    recent = action_history[-threshold:]
+    signatures = []
+    for item in recent:
+        tool_name = item.get("tool") or item.get("action", "")
+        tool_args = item.get("args") or item.get("tool_input") or item.get("action_input") or {}
+        status = item.get("status", "failed")
+        
+        # Only treat as stagnated if failing
+        if status not in ("failed", "error"):
+            return False
+
+        try:
+            norm_args = json.dumps(tool_args, sort_keys=True)
+        except Exception:
+            norm_args = str(tool_args)
+
+        signatures.append(f"{tool_name}:{norm_args}")
+
+    # Check if all recent signatures match
+    return len(set(signatures)) == 1
+
+
 class TaskGraph:
     """
     A directed acyclic graph of tasks. Executes nodes respecting dependencies,

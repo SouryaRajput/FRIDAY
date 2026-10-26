@@ -304,23 +304,40 @@ class AgentLoop:
         ]
 
         try:
-            response = requests.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                },
-                json={
-                    "model": "google/gemini-2.5-flash",
-                    "messages": messages,
-                    "temperature": 0.2,
-                    "max_tokens": 2000,
-                    "response_format": {"type": "json_object"} # Force strict JSON
-                },
-                timeout=30
+            from Core.providers import default_gateway
+            resp = default_gateway.complete(
+                tier="complex",
+                messages=messages,
+                temperature=0.2
             )
-            response.raise_for_status()
-            content = response.json()["choices"][0]["message"]["content"].strip()
+            content = resp.content.strip()
+        except Exception as gw_err:
+            print(f"[AGENT] Gateway error ({gw_err}), falling back to direct request...")
+            api_key = os.getenv("OPENROUTER_API_KEY")
+            if not api_key:
+                print("[AGENT] No OPENROUTER_API_KEY set.")
+                return None
+            try:
+                response = requests.post(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json"
+                    },
+                    json={
+                        "model": "google/gemini-2.5-flash",
+                        "messages": messages,
+                        "temperature": 0.2,
+                        "max_tokens": 2000,
+                        "response_format": {"type": "json_object"}
+                    },
+                    timeout=30
+                )
+                response.raise_for_status()
+                content = response.json()["choices"][0]["message"]["content"].strip()
+            except Exception as e:
+                print(f"[AGENT] Direct fallback failed: {e}")
+                return None
 
             # Parse JSON from the response
             try:
