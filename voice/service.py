@@ -40,6 +40,16 @@ def run_voice_service():
     # Preload the semantic cache model to eliminate the 25s cold-start latency
     import memory.cache as cache
     cache.preload_model()
+
+    # Check for interrupted background tasks from prior crash/restart
+    try:
+        from Core.voice_task_manager import default_voice_task_manager
+        recovery_msg = default_voice_task_manager.check_startup_recovery()
+        if recovery_msg:
+            print(f"[RECOVERY] {recovery_msg}")
+            speak_audio(recovery_msg)
+    except Exception as e:
+        print(f"[RECOVERY ERROR] {e}")
     
     sm.transition(AgentState.SLEEPING)
     _start_ui_listener()

@@ -24,16 +24,23 @@ DEFAULT_DB_PATH = os.path.join(
 class TaskStore:
     def __init__(self, db_path: Optional[str] = None):
         self.db_path = db_path or DEFAULT_DB_PATH
-        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        if self.db_path != ":memory:" and os.path.dirname(self.db_path):
+            os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         self._lock = threading.Lock()
         self._conn = None
         self._init_db()
 
     def _get_connection(self) -> sqlite3.Connection:
+        if self._conn is not None:
+            try:
+                self._conn.total_changes
+            except (sqlite3.ProgrammingError, sqlite3.OperationalError):
+                self._conn = None
         if self._conn is None:
             self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
             self._conn.row_factory = sqlite3.Row
-            self._conn.execute("PRAGMA journal_mode = WAL;")
+            if self.db_path != ":memory:":
+                self._conn.execute("PRAGMA journal_mode = WAL;")
             self._conn.execute("PRAGMA foreign_keys = ON;")
         return self._conn
 
@@ -166,6 +173,8 @@ class TaskStore:
                 (task_id, node_id, event_type, payload_json, now)
             )
             conn.commit()
+
+    record_event = append_event
 
     def get_events(self, task_id: str) -> List[Dict[str, Any]]:
         with self._lock:

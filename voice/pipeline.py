@@ -287,6 +287,18 @@ def handle_speech_recognized(text):
         threading.Thread(target=_run_marketing, daemon=True, name="marketing-pipeline").start()
         return
 
+    # 1.55. Background Task Management & Query Interceptor (<5ms)
+    try:
+        from Core.voice_task_manager import default_voice_task_manager
+        task_ctrl_reply = default_voice_task_manager.handle_voice_control_command(text)
+        if task_ctrl_reply:
+            print(f"[VOICE TASK MGR] {task_ctrl_reply}")
+            speech_queue.put(task_ctrl_reply)
+            _send_to_ui("bot", task_ctrl_reply)
+            return
+    except Exception as e:
+        print(f"[VOICE TASK MGR ERROR] {e}")
+
     # 1.6. Smart Web Action Interceptor
     # Detects MULTI-STEP web commands like:
     #   "open youtube and search electrochemistry"
