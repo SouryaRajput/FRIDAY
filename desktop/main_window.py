@@ -29,6 +29,7 @@ from PyQt6.QtGui import (
 
 from desktop.orb_widget import OrbWidget
 from desktop.ipc import JsonUDPListener, JsonUDPSender, UI_PORT, ENGINE_PORT
+from desktop.task_card import TaskCardWidget
 
 
 # ═══════════════════════════════════════════════
@@ -310,6 +311,8 @@ class OrionMainWindow(QMainWindow):
     _state_signal = pyqtSignal(str)
     _transcript_signal = pyqtSignal(str, str)
     _amplitude_signal = pyqtSignal(float)
+    _task_update_signal = pyqtSignal(dict)
+    _approval_request_signal = pyqtSignal(dict)
 
     # State label colors — visible on pastel light bg
     STATE_COLORS = {
@@ -334,6 +337,8 @@ class OrionMainWindow(QMainWindow):
         self._state_signal.connect(self._on_state_changed)
         self._transcript_signal.connect(self._on_transcript)
         self._amplitude_signal.connect(self._on_amplitude)
+        self._task_update_signal.connect(self._on_task_update)
+        self._approval_request_signal.connect(self._on_approval_request)
 
         self._transcript_visible = True
         self._slide_anim = None  # Will hold the QPropertyAnimation
@@ -353,6 +358,10 @@ class OrionMainWindow(QMainWindow):
             self._transcript_signal.emit(msg.get("role", "bot"), msg.get("text", ""))
         elif t == "amplitude":
             self._amplitude_signal.emit(msg.get("value", 0.0))
+        elif t == "task_update":
+            self._task_update_signal.emit(msg)
+        elif t == "approval_request":
+            self._approval_request_signal.emit(msg)
 
     def _build_ui(self):
         # ── Root: Living pastel gradient background ──
@@ -538,6 +547,11 @@ class OrionMainWindow(QMainWindow):
 
         right_layout.addLayout(header_layout)
 
+        # Dynamic Task Progress Card
+        self.task_card = TaskCardWidget()
+        self.task_card.approval_resolved.connect(self._on_approval_resolved)
+        right_layout.addWidget(self.task_card)
+
         # Transcript
         self.transcript = TranscriptView()
         right_layout.addWidget(self.transcript, stretch=1)
@@ -641,6 +655,17 @@ class OrionMainWindow(QMainWindow):
         self.transcript.clear()
         self.bot_speech_label.setText("")
         self.transcript.add_system_message("Conversation cleared.")
+
+    @pyqtSlot(dict)
+    def _on_task_update(self, msg: dict):
+        self.task_card.apply_update(msg)
+
+    @pyqtSlot(dict)
+    def _on_approval_request(self, msg: dict):
+        self.task_card.apply_approval_request(msg)
+
+    def _on_approval_resolved(self, action_id: str, approved: bool):
+        self._sender.send("approval_response", action_id=action_id, approved=approved)
 
     def closeEvent(self, event):
         self._listener.stop()
