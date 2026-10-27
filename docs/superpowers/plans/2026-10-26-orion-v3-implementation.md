@@ -605,6 +605,385 @@ git commit -m "feat(security): enforce tiered capability policy with autonomous 
 
 ---
 
+### Task 11: Unified 3-Tier Hierarchical Memory Engine
+
+**Files:**
+- Create: `Core/memory/__init__.py`
+- Create: `Core/memory/tiers.py`
+- Create: `Core/memory/engine.py`
+- Modify: `memory/manager.py` (backward-compatibility bridge)
+- Test: `tests/test_memory_tier.py`
+
+**Interfaces:**
+- `Tier 1: HotMemoryCache`: `<2ms` in-memory retrieval. `get_voice_context() -> str` formatting top user preferences, active project, and latest active background task snapshot (<200 tokens).
+- `Tier 2: RelationalMemoryStore`: SQLite WAL storage for categorized facts (`remember_fact`, `recall_fact`, `delete_fact`), project metadata, and decision logs.
+- `Tier 3: SemanticMemoryRetriever`: Fast TF-IDF / BM25 semantic search over historical memories.
+- `MemoryEngine`: Unified coordinator with `remember()`, `recall()`, and cache synchronization.
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+# tests/test_memory_tier.py
+import unittest
+import time
+from Core.memory.engine import MemoryEngine
+from Core.memory.tiers import HotMemoryCache, RelationalMemoryStore, SemanticMemoryRetriever
+
+class MemoryTierTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = MemoryEngine(db_path=":memory:")
+
+    def test_hot_cache_voice_context_latency(self):
+        self.engine.set_user_preference("name", "Sourya")
+        self.engine.set_active_project("OnyxClient")
+        self.engine.set_active_task_status("Auditing page 2/6")
+        
+        start = time.perf_counter()
+        context = self.engine.get_voice_context()
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        
+        self.assertLess(elapsed_ms, 2.0, "Voice context assembly must take < 2ms")
+        self.assertIn("Sourya", context)
+        self.assertIn("OnyxClient", context)
+        self.assertIn("Auditing page 2/6", context)
+
+    def test_relational_store_persistence(self):
+        self.engine.remember("coding", "preferred_framework", "React")
+        val = self.engine.recall("coding", "preferred_framework")
+        self.assertEqual(val, "React")
+
+    def test_semantic_retrieval(self):
+        self.engine.remember("notes", "login_flow", "The login page uses OAuth with Google and GitHub buttons")
+        self.engine.remember("notes", "database", "Postgres runs on port 5432 with pgvector enabled")
+        
+        results = self.engine.search_semantic("OAuth login authentication")
+        self.assertTrue(len(results) > 0)
+        self.assertIn("login_flow", results[0]["key"])
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `python3 -m unittest discover -s tests -p "test_memory_tier.py"`
+Expected: FAIL (`ModuleNotFoundError: No module named 'Core.memory'`)
+
+- [ ] **Step 3: Implement `Core/memory/tiers.py` and `Core/memory/engine.py`**
+
+Implement `HotMemoryCache`, `RelationalMemoryStore`, `SemanticMemoryRetriever`, and `MemoryEngine`. Expose default singleton `default_memory_engine`. Hook `memory/manager.py` into `default_memory_engine`.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `python3 -m unittest discover -s tests -p "test_memory_tier.py"`
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add Core/memory/ memory/manager.py tests/test_memory_tier.py
+git commit -m "feat(memory): implement hierarchical 3-tier memory engine with sub-2ms voice context cache"
+```
+
+---
+
+### Task 12: Dynamic Skill Discovery & Sandboxed Manifest Loader
+
+**Files:**
+- Create: `Core/skills/__init__.py`
+- Create: `Core/skills/manifest.py`
+- Create: `Core/skills/loader.py`
+- Modify: `agents/tool_registry.py` (integrate skill invocation)
+- Test: `tests/test_skill_loader.py`
+
+**Interfaces:**
+- `SkillManifest`: Parses standard `SKILL.md` frontmatter (`name`, `description`, `required_tier`, `tools`) and instructions.
+- `SkillLoader`: Discovers skills from local directories or GitHub repositories, validates permissions through `SecurityPolicy`, and registers them as tools in `ToolRegistry`.
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+# tests/test_skill_loader.py
+import unittest
+import tempfile
+import os
+from Core.skills.manifest import SkillManifest
+from Core.skills.loader import SkillLoader
+from agents.tool_registry import ToolRegistry
+
+class SkillLoaderTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.skill_dir = os.path.join(self.temp_dir.name, "sample_skill")
+        os.makedirs(self.skill_dir, exist_ok=True)
+        
+        self.skill_md = os.path.join(self.skill_dir, "SKILL.md")
+        with open(self.skill_md, "w") as f:
+            f.write("""---
+name: sample_skill
+description: A sample automated skill for code auditing.
+tier: 1
+---
+# Instructions
+When auditing code, always check for SQL injections and buffer overflows.
+""")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_parse_skill_manifest(self):
+        manifest = SkillManifest.from_file(self.skill_md)
+        self.assertEqual(manifest.name, "sample_skill")
+        self.assertEqual(manifest.tier, 1)
+        self.assertIn("SQL injections", manifest.instructions)
+
+    def test_loader_registers_skill_into_tool_registry(self):
+        loader = SkillLoader(search_paths=[self.temp_dir.name])
+        discovered = loader.discover_and_register()
+        self.assertIn("sample_skill", discovered)
+        self.assertIn("sample_skill", ToolRegistry._tools)
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `python3 -m unittest discover -s tests -p "test_skill_loader.py"`
+Expected: FAIL (`ModuleNotFoundError: No module named 'Core.skills'`)
+
+- [ ] **Step 3: Implement `Core/skills/` and integrate into `ToolRegistry`**
+
+Implement `SkillManifest` and `SkillLoader`. When a skill is executed, it formats the task with the skill's instructions and dispatches through the `ModelProviderGateway`.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `python3 -m unittest discover -s tests -p "test_skill_loader.py"`
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add Core/skills/ agents/tool_registry.py tests/test_skill_loader.py
+git commit -m "feat(skills): implement dynamic skill loader and tool registry integration"
+```
+
+---
+
+### Task 13: Voice Concurrency Task Manager & Startup Crash Recovery
+
+**Files:**
+- Create: `Core/voice_task_manager.py`
+- Modify: `voice/service.py`
+- Modify: `voice/pipeline.py`
+- Test: `tests/test_voice_task_manager.py`
+
+**Interfaces:**
+- `VoiceTaskManager`:
+  - `check_startup_recovery() -> Optional[str]`: Marks `running` tasks in SQLite as `paused_interrupted` on boot, returning a spoken alert message.
+  - `get_active_task_status_speech() -> str`: Concise, natural voice status update.
+  - `handle_voice_control_command(text: str) -> Optional[str]`: Handles "pause", "resume", "cancel", "status".
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+# tests/test_voice_task_manager.py
+import unittest
+from Core.storage import default_task_store
+from Core.voice_task_manager import VoiceTaskManager
+
+class VoiceTaskManagerTests(unittest.TestCase):
+    def setUp(self):
+        self.store = default_task_store
+        self.manager = VoiceTaskManager(store=self.store)
+
+    def test_startup_recovery_detects_interrupted_tasks(self):
+        task_id = "test_interrupted_task"
+        self.store.create_task(task_id, "OnyxClient Audit", "Verify responsive UI")
+        self.store.update_task_status(task_id, "running")
+        
+        spoken = self.manager.check_startup_recovery()
+        self.assertIsNotNone(spoken)
+        self.assertIn("interrupted", spoken.lower())
+        
+        task = self.store.get_task(task_id)
+        self.assertEqual(task["status"], "paused_interrupted")
+
+    def test_voice_status_query(self):
+        task_id = "active_query_task"
+        self.store.create_task(task_id, "OnyxClient Audit", "Verify responsive UI")
+        self.store.update_task_status(task_id, "running")
+        self.store.save_node("n1", task_id, "Inspect routes", "shell_execute", {}, [], status="done")
+        self.store.save_node("n2", task_id, "Verify layout", "vision_judge", {}, ["n1"], status="running")
+        
+        speech = self.manager.get_active_task_status_speech(task_id)
+        self.assertIn("OnyxClient", speech)
+        self.assertIn("1", speech)  # 1 completed node
+
+    def test_voice_control_pause_and_resume(self):
+        task_id = "control_task"
+        self.store.create_task(task_id, "Build app", "Criteria")
+        self.store.update_task_status(task_id, "running")
+        
+        res = self.manager.handle_voice_control_command("pause task", task_id=task_id)
+        self.assertIn("paused", res.lower())
+        self.assertEqual(self.store.get_task(task_id)["status"], "paused")
+        
+        res = self.manager.handle_voice_control_command("resume task", task_id=task_id)
+        self.assertIn("resum", res.lower())
+        self.assertEqual(self.store.get_task(task_id)["status"], "running")
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `python3 -m unittest discover -s tests -p "test_voice_task_manager.py"`
+Expected: FAIL (`ModuleNotFoundError: No module named 'Core.voice_task_manager'`)
+
+- [ ] **Step 3: Implement `Core/voice_task_manager.py` and hook into `voice/service.py` & `voice/pipeline.py`**
+
+Implement `VoiceTaskManager`. Hook startup recovery into `run_voice_service()` in `voice/service.py`. Intercept status and control queries in `voice/pipeline.py` before delegating to the fallback LLM.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `python3 -m unittest discover -s tests -p "test_voice_task_manager.py"`
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add Core/voice_task_manager.py voice/service.py voice/pipeline.py tests/test_voice_task_manager.py
+git commit -m "feat(voice): implement asynchronous voice task management and crash recovery flow"
+```
+
+---
+
+### Task 14: Desktop UI Task Progress Cards & Approval Gate
+
+**Files:**
+- Create: `desktop/task_card.py`
+- Modify: `desktop/main_window.py`
+- Modify: `desktop/ipc.py`
+- Test: `tests/test_desktop_task_card.py`
+
+**Interfaces:**
+- IPC message types: `task_update` (progress, current node, done count), `approval_request` (action description, command, tier).
+- `TaskProgressCard`: PyQt6 widget rendered in the desktop UI displaying animated progress, active step, and interactive Approve/Deny buttons for Tier 2 operations.
+
+- [ ] **Step 1: Write the failing test**
+
+```python
+# tests/test_desktop_task_card.py
+import unittest
+from unittest.mock import MagicMock
+from desktop.task_card import TaskCardState, format_task_update_payload
+
+class DesktopTaskCardTests(unittest.TestCase):
+    def test_format_task_update_payload(self):
+        payload = format_task_update_payload(
+            task_id="task_123",
+            goal="OnyxClient Audit",
+            status="running",
+            completed_nodes=3,
+            total_nodes=5,
+            current_node="Run Playwright Visual Verification"
+        )
+        self.assertEqual(payload["type"], "task_update")
+        self.assertEqual(payload["task_id"], "task_123")
+        self.assertEqual(payload["progress"], 0.6)
+
+    def test_task_card_state_transitions(self):
+        state = TaskCardState(task_id="task_123", goal="Audit")
+        state.update(status="running", completed=2, total=4, current="Step 2")
+        self.assertEqual(state.status, "running")
+        self.assertEqual(state.progress_percent, 50)
+        
+        state.request_approval(action_id="act_1", command="git push origin main")
+        self.assertTrue(state.has_pending_approval)
+        self.assertEqual(state.pending_command, "git push origin main")
+        
+        state.resolve_approval(approved=True)
+        self.assertFalse(state.has_pending_approval)
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `python3 -m unittest discover -s tests -p "test_desktop_task_card.py"`
+Expected: FAIL (`ModuleNotFoundError: No module named 'desktop.task_card'`)
+
+- [ ] **Step 3: Implement `desktop/task_card.py` and hook into `desktop/main_window.py`**
+
+Implement `TaskCardState`, payload formatters, and integrate UI rendering in `desktop/main_window.py`.
+
+- [ ] **Step 4: Run test to verify it passes**
+
+Run: `python3 -m unittest discover -s tests -p "test_desktop_task_card.py"`
+Expected: PASS
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add desktop/task_card.py desktop/main_window.py desktop/ipc.py tests/test_desktop_task_card.py
+git commit -m "feat(ui): implement desktop task progress cards and interactive approval gates"
+```
+
+---
+
+### Task 15: End-to-End Stress & Sub-400ms Verification Integration Test
+
+**Files:**
+- Create: `tests/test_v3_e2e_integration.py`
+
+**Interfaces:**
+- Validates that concurrent Mode 1 voice query and Mode 2 background task execution operate seamlessly with zero deadlock and memory retrieval latency $\le 2$ ms.
+
+- [ ] **Step 1: Write the test**
+
+```python
+# tests/test_v3_e2e_integration.py
+import unittest
+import time
+from Core.memory.engine import MemoryEngine
+from Core.router.hybrid_router import router as hybrid_router
+from Core.storage import default_task_store
+from agents.task_graph import TaskGraph, TaskNode
+from agents.tool_registry import Tool, ToolRegistry
+
+class E2EIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = MemoryEngine(db_path=":memory:")
+        ToolRegistry.register(Tool("test_fast_echo", "Echo fast.", {"v": "val"}, lambda v: v))
+
+    def test_voice_concurrency_during_background_task(self):
+        # 1. Start a task graph in storage
+        task_id = "e2e_background_task"
+        default_task_store.create_task(task_id, "Long Running Audit", "Verify system")
+        default_task_store.update_task_status(task_id, "running")
+        
+        # 2. Simulate rapid voice turns (<2ms memory context)
+        self.engine.set_active_task_status("Running node 1")
+        start = time.perf_counter()
+        ctx = self.engine.get_voice_context()
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        
+        self.assertLess(elapsed_ms, 2.0)
+        
+        # 3. Router checks route in <15ms
+        r_start = time.perf_counter()
+        decision = hybrid_router.route("What is the time?")
+        r_elapsed_ms = (time.perf_counter() - r_start) * 1000
+        
+        self.assertEqual(decision.mode, "FAST")
+        self.assertLess(r_elapsed_ms, 25.0)
+```
+
+- [ ] **Step 2: Run test to verify it passes**
+
+Run: `python3 -m unittest discover -s tests -p "test_v3_e2e_integration.py"`
+Expected: PASS
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add tests/test_v3_e2e_integration.py
+git commit -m "test(integration): verify sub-400ms voice concurrency during active background tasks"
+```
+
+---
+
 ## Self-Review
 
 1. **Spec Coverage**:

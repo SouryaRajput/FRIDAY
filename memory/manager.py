@@ -59,6 +59,12 @@ def remember(category, key, value, importance=1.0):
     }
     save_memory(memory)
 
+    try:
+        from Core.memory import default_memory_engine
+        default_memory_engine.remember(category, key, value, importance)
+    except Exception:
+        pass
+
     return "Memory saved."
 
 
@@ -108,6 +114,12 @@ def delete_memory(key, category):
             del memory[category]
 
         save_memory(memory)
+
+        try:
+            from Core.memory import default_memory_engine
+            default_memory_engine.delete(category, key)
+        except Exception:
+            pass
 
         return True
 
