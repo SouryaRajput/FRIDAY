@@ -72,3 +72,4 @@ class SkillManifest:
     def from_file(cls, filepath: str) -> "SkillManifest":
         with open(filepath, "r", encoding="utf-8") as f:
             return cls.from_markdown(f.read())
+

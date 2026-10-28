@@ -247,3 +247,4 @@ if PYQT_AVAILABLE:
                 self.state.resolve_approval(approved)
                 self.approval_box.hide()
                 self.approval_resolved.emit(aid, approved)
+
