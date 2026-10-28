@@ -24,6 +24,7 @@ from Core.config import config
 vad = webrtcvad.Vad(config.voice.vad_aggressiveness)
 
 porcupine = None
+ow_model = None
 FRAME_SIZE = 512
 
 try:
@@ -33,13 +34,16 @@ try:
             keywords=config.system.wake_words
         )
         FRAME_SIZE = porcupine.frame_length
-    else:
-        print("[Voice Engine] ⚠️ PICOVOICE_KEY not found in environment. Voice wake word disabled.")
-except Exception as e:
-    print(f"[Voice Engine] ⚠️ Porcupine wake word initialization failed: {e}")
-    print("[Voice Engine] 💡 Wake word disabled. You can still type in the terminal or use the Desktop UI.")
-    print("[Voice Engine] 💡 To re-enable mic wake word, get a free key from https://console.picovoice.ai and update PICOVOICE_KEY in .env")
+except Exception:
     porcupine = None
+
+if porcupine is None:
+    try:
+        from openwakeword.model import Model as OWModel
+        ow_model = OWModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+        print("[Voice Engine] 🟢 Using openWakeWord ('hey_jarvis') — 100% offline ONNX, zero API keys required.")
+    except Exception as e:
+        print(f"[Voice Engine] ⚠️ openWakeWord fallback failed ({e}). Wake word disabled; terminal and UI input will remain active.")
 
 pa = pyaudio.PyAudio()
 
@@ -147,9 +151,16 @@ def listen():
         # -----------------------
         # 2. WAKE DETECTION
         # -----------------------
-        result = porcupine.process(pcm_unpacked) if porcupine is not None else -1
+        wake_detected = False
+        if porcupine is not None:
+            wake_detected = (porcupine.process(pcm_unpacked) >= 0)
+        elif ow_model is not None:
+            pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
+            if pred.get("hey_jarvis", 0.0) >= 0.5:
+                wake_detected = True
+                ow_model.reset()
 
-        if result >= 0:
+        if wake_detected:
             if time.time() - last_wake_time < 2:
                 continue
 
