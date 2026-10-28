@@ -23,13 +23,23 @@ from Core.config import config
 
 vad = webrtcvad.Vad(config.voice.vad_aggressiveness)
 
-porcupine = pvporcupine.create(
-    access_key=ACCESS_KEY,
-    keywords=config.system.wake_words
-)
+porcupine = None
+FRAME_SIZE = 512
 
-# 🔥 IMPORTANT FIX → match Porcupine frame size
-FRAME_SIZE = porcupine.frame_length  # usually 512
+try:
+    if ACCESS_KEY:
+        porcupine = pvporcupine.create(
+            access_key=ACCESS_KEY,
+            keywords=config.system.wake_words
+        )
+        FRAME_SIZE = porcupine.frame_length
+    else:
+        print("[Voice Engine] ⚠️ PICOVOICE_KEY not found in environment. Voice wake word disabled.")
+except Exception as e:
+    print(f"[Voice Engine] ⚠️ Porcupine wake word initialization failed: {e}")
+    print("[Voice Engine] 💡 Wake word disabled. You can still type in the terminal or use the Desktop UI.")
+    print("[Voice Engine] 💡 To re-enable mic wake word, get a free key from https://console.picovoice.ai and update PICOVOICE_KEY in .env")
+    porcupine = None
 
 pa = pyaudio.PyAudio()
 
@@ -137,7 +147,7 @@ def listen():
         # -----------------------
         # 2. WAKE DETECTION
         # -----------------------
-        result = porcupine.process(pcm_unpacked)
+        result = porcupine.process(pcm_unpacked) if porcupine is not None else -1
 
         if result >= 0:
             if time.time() - last_wake_time < 2:
