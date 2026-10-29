@@ -115,8 +115,8 @@ class BackgroundManager:
             raise ValueError("Background task goal cannot be empty.")
         if priority not in ("urgent", "normal"):
             raise ValueError("Background task priority must be 'urgent' or 'normal'.")
-        if execution_mode not in ("graph", "react", "deep_research"):
-            raise ValueError("Execution mode must be 'graph', 'react', or 'deep_research'.")
+        if execution_mode not in ("graph", "react", "deep_research", "prd"):
+            raise ValueError("Execution mode must be 'graph', 'react', 'deep_research', or 'prd'.")
 
         task_id = str(uuid.uuid4())[:8]
 
@@ -163,6 +163,11 @@ class BackgroundManager:
                 elif task.execution_mode == "deep_research":
                     from agents.deep_research import execute_deep_research
                     result = execute_deep_research(goal=task.goal, speak_fn=cls._notify_fn)
+                elif task.execution_mode == "prd":
+                    from agents.prd_executor import PRDExecutor
+                    executor = PRDExecutor()
+                    res_dict = executor.execute_prd(prd_path_or_content=task.goal, task_id=task.id, speak_fn=cls._notify_fn)
+                    result = f"PRD execution finished with status {res_dict['status']}. Report saved to {res_dict['report_path']}"
                 else:
                     from agents.autonomous import AgentLoop
                     agent = AgentLoop(goal=task.goal, max_steps=20, speak_fn=cls._notify_fn)

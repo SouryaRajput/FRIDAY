@@ -17,8 +17,10 @@ class FastIntentClassifier:
     # Multi-step or engineering action indicators
     COMPLEX_INDICATORS = [
         r'\b(inspect|audit|analyze|investigate)\b.*\b(page|ui|code|project|workspace|app|defect|bug)\b',
-        r'\b(direct|instruct|guide)\b.*\b(coding agent|agent|developer|vscode|vs code)\b',
+        r'\b(direct|instruct|guide)\b.*\b(coding agent|agent|developer|vscode|vs code|antigravity)\b',
         r'\b(refactor|rewrite|rearchitect|implement|build)\b.*\b(system|feature|module|endpoint|frontend|backend)\b',
+        r'\b(read|execute|achieve|follow)\b.*\b(prd|spec|requirements|design doc)\b',
+        r'\b(antigravity|cursor|windsurf)\b',
         r'\b(compare|benchmark)\b.*\b(with|against|competitor|alternative)\b',
         r'\bfind clients\b|\bclient hunter\b|\blead gen\b|\bprospects\b',
         r'\bdeep research\b|\bresearch deeply\b',
@@ -74,7 +76,7 @@ class FastIntentClassifier:
 
                 return {
                     "mode": "COMPLEX",
-                    "category": "coding_project" if any(w in lower for w in ["code", "coding", "agent", "bug", "ui", "page", "vscode"]) else "task",
+                    "category": "coding_project" if any(w in lower for w in ["code", "coding", "agent", "bug", "ui", "page", "vscode", "antigravity", "prd"]) else "task",
                     "fast_path_action": None,
                     "task_spec": {
                         "goal": clean,

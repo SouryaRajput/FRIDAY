@@ -809,14 +809,18 @@ def handle_intent(data):
         goal = text if len(text.split()) > len(target.split()) else (target or text)
         speech_queue.put("Got it. I'll work on that in the background.")
         
+        is_prd = any(w in goal.lower() for w in ["prd", "spec", "antigravity"])
+        exec_mode = "prd" if is_prd else "graph"
+        task_name = "PRD Autonomous Execution" if is_prd else "Agent Task"
+
         from agents.background import BackgroundManager
         task_id = BackgroundManager.submit(
-            name="Agent Task", 
+            name=task_name, 
             goal=goal,
             priority="normal",
-            execution_mode="graph"  # 🔥 Use the advanced dynamic Task Graph engine
+            execution_mode=exec_mode
         )
-        print(f"[PIPELINE] Submitted background task {task_id}")
+        print(f"[PIPELINE] Submitted background task {task_id} (mode={exec_mode})")
         return
 
     elif intent == "deep_research":

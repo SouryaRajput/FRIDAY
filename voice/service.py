@@ -117,8 +117,9 @@ def run_voice_service():
             from Core.config import config
             target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
             cleaned_query = (text or "").strip()
+            cleaned_query = re.sub(r'^\[.*?\]\s*', '', cleaned_query)
             for w in target_wake_words:
-                cleaned_query = re.sub(rf'^(?:hey|hi|hello)?\s*\b{w}\b[,.!?\s]*', '', cleaned_query, flags=re.IGNORECASE).strip()
+                cleaned_query = re.sub(rf'^(?:hey|hi|hello|ok|okay)?\s*[,.]?\s*\b{w}\b[,.!?\s]*', '', cleaned_query, flags=re.IGNORECASE).strip()
 
             if text and has_words and not is_bracketed:
                 print("\r" + " " * 150 + "\r", end="")
@@ -140,7 +141,7 @@ def run_voice_service():
             continue
             
         # Cooldown debounce to prevent echo triggers
-        mute_cooldown = getattr(config.voice, "mute_duration_after_speech", 1.2)
+        mute_cooldown = getattr(config.voice, "mute_duration_after_speech", 0.25)
         if time.time() - getattr(state, "LAST_SPOKEN_TIME", 0) < mute_cooldown:
             continue
 

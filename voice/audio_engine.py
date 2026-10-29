@@ -111,31 +111,101 @@ try:
 except Exception as e:
     ow_model = None
 
-pa = pyaudio.PyAudio()
+class AudioStreamManager:
+    """
+    Manages the PyAudio stream lifecycle:
+    - Auto-probes stereo vs mono microphone.
+    - Handles device disconnections and stream capture errors.
+    - Automatically attempts reconnection on consecutive read failures.
+    - Provides diagnostic logs without blocking or crashing the voice loop.
+    """
+    def __init__(self):
+        self.pa = pyaudio.PyAudio()
+        self.stream = None
+        self.channels = 1
+        self.consecutive_errors = 0
+        self.open_stream()
 
-channels_to_use = 1
-try:
-    # Probe for stereo/multi-channel support for Beamforming
-    stream = pa.open(
-        rate=config.voice.rate,
-        channels=2,
-        format=pyaudio.paInt16,
-        input=True,
-        frames_per_buffer=FRAME_SIZE
-    )
-    channels_to_use = 2
-    print("[Voice Engine] 📡 Multi-channel microphone detected. GCC-PHAT Beamforming ENABLED.")
-except Exception:
-    # Fallback to mono
-    stream = pa.open(
-        rate=config.voice.rate,
-        channels=1,
-        format=pyaudio.paInt16,
-        input=True,
-        frames_per_buffer=FRAME_SIZE
-    )
-    channels_to_use = 1
-    print("[Voice Engine] ⚠️ Mono microphone detected. Beamforming disabled.")
+    def open_stream(self) -> bool:
+        if self.stream:
+            try:
+                self.stream.stop_stream()
+                self.stream.close()
+            except Exception:
+                pass
+            self.stream = None
+
+        # Check if any input device is available
+        try:
+            device_count = self.pa.get_device_count()
+            has_input = False
+            for i in range(device_count):
+                dev_info = self.pa.get_device_info_by_index(i)
+                if dev_info.get("maxInputChannels", 0) > 0:
+                    has_input = True
+                    break
+            if not has_input:
+                print("[Voice Engine] ⚠️ No audio input devices detected.")
+                return False
+        except Exception as e:
+            print(f"[Voice Engine] ⚠️ Failed querying audio devices: {e}")
+
+        # Probe stereo for GCC-PHAT beamforming
+        try:
+            self.stream = self.pa.open(
+                rate=config.voice.rate,
+                channels=2,
+                format=pyaudio.paInt16,
+                input=True,
+                frames_per_buffer=FRAME_SIZE
+            )
+            self.channels = 2
+            print("[Voice Engine] 📡 Multi-channel microphone active. GCC-PHAT Beamforming ENABLED.")
+            self.consecutive_errors = 0
+            return True
+        except Exception:
+            pass
+
+        # Fallback to mono
+        try:
+            self.stream = self.pa.open(
+                rate=config.voice.rate,
+                channels=1,
+                format=pyaudio.paInt16,
+                input=True,
+                frames_per_buffer=FRAME_SIZE
+            )
+            self.channels = 1
+            print("[Voice Engine] 🟢 Mono microphone active. Ready for speech.")
+            self.consecutive_errors = 0
+            return True
+        except Exception as e:
+            print(f"[Voice Engine] ❌ Failed to open microphone stream: {e}")
+            self.stream = None
+            return False
+
+    def read(self, num_frames=FRAME_SIZE) -> bytes:
+        if self.stream is None:
+            time.sleep(0.1)
+            self.open_stream()
+            return b"\x00" * (num_frames * 2 * self.channels)
+
+        try:
+            data = self.stream.read(num_frames, exception_on_overflow=False)
+            self.consecutive_errors = 0
+            return data
+        except Exception as e:
+            self.consecutive_errors += 1
+            if self.consecutive_errors in (5, 20, 50):
+                print(f"[Voice Engine] ⚠️ Microphone read error ({e}). Attempting auto-reconnect...")
+                time.sleep(0.2)
+                self.open_stream()
+            time.sleep(0.01)
+            return b"\x00" * (num_frames * 2 * self.channels)
+
+audio_stream_manager = AudioStreamManager()
+stream = audio_stream_manager.stream
+channels_to_use = audio_stream_manager.channels
 
 # Imports for Advanced Audio
 import threading
@@ -188,10 +258,8 @@ def listen():
     pre_buffer_for_lock = []
 
     while True:
-        try:
-            pcm = stream.read(FRAME_SIZE, exception_on_overflow=False)
-        except Exception:
-            continue
+        channels_to_use = audio_stream_manager.channels
+        pcm = audio_stream_manager.read(FRAME_SIZE)
             
         # --- BEAMFORMING (If Stereo & Available) ---
         if channels_to_use == 2 and _beamforming_available:
@@ -210,7 +278,7 @@ def listen():
         # -----------------------
         # If JARVIS is speaking, or hardware audio player is outputting sound, or mic is muted,
         # or we are in post-speech room echo cooldown: completely drop audio frames and wipe buffers.
-        mute_cooldown = getattr(config.voice, "mute_duration_after_speech", 1.2)
+        mute_cooldown = getattr(config.voice, "mute_duration_after_speech", 0.25)
         if (
             sm.mic_muted
             or sm.current == AgentState.SPEAKING
@@ -227,10 +295,10 @@ def listen():
             continue
 
         # Rolling pre-buffers (always maintained during active listening and sleeping):
-        # pre_buffer: last ~0.5s for normal speech onset
+        # pre_buffer: last ~1.0s for normal speech onset and wake word continuation
         # pre_buffer_for_lock: last ~2.0s for wake word capture & speaker verification
         pre_buffer.append(pcm_mono)
-        if len(pre_buffer) > 16:  # ~0.5 sec
+        if len(pre_buffer) > 32:  # ~1.0 sec
             pre_buffer.pop(0)
             
         pre_buffer_for_lock.append(pcm_mono)
