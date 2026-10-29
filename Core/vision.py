@@ -10,11 +10,16 @@ import re
 
 def extract_text(image_path):
     try:
-        img = Image.open(image_path)
-        text = pytesseract.image_to_string(img)
+        from Core.action_engine import extract_text_elements
+        elements = extract_text_elements(image_path)
+        if elements:
+            raw_text = "\n".join(e["text"] for e in elements if e["text"].strip())
+        else:
+            img = Image.open(image_path)
+            raw_text = pytesseract.image_to_string(img)
         
         # Aggressive cleanup of OCR garbage
-        text = re.sub(r'[^a-zA-Z0-9.,?!\'\"\n\-\$ ]+', ' ', text)
+        text = re.sub(r'[^a-zA-Z0-9.,?!\'\"\n\-\$ ]+', ' ', raw_text)
         text = re.sub(r'\n+', '\n', text)
         text = re.sub(r' +', ' ', text)
         text = text.strip()

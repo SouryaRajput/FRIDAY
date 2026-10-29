@@ -144,6 +144,8 @@ def handle_speech_recognized(text):
         sm.transition(AgentState.LISTENING)
         return
 
+    sm.interrupt_flag = False
+
     # When a background thread is waiting for input or the vision browser is running,
     # allow ALL responses through — even one-word replies like "yes", "done", "passkey".
     from agents.background import BackgroundManager
@@ -321,20 +323,21 @@ def handle_speech_recognized(text):
     
     # Only trigger if the PRIMARY VERB is a web-navigation verb
     # This prevents "click the open button" from matching
-    _web_verbs = {"open", "go", "launch", "play", "watch", "navigate"}
+    _web_verbs = {"open", "go", "launch", "play", "watch", "navigate", "log", "login", "sign", "signin"}
     _is_web_verb = _primary_verb in _web_verbs
     
-    # AND the command must be multi-step (contains "and", "then", or "play X on Y")
+    # AND the command must be multi-step (contains "and", "then", or "play X on Y") OR a login/account action
     _is_multi_step = (
         " and " in lower_text or
         " then " in lower_text or
         (" play " in lower_text and " on " in lower_text) or
         (" watch " in lower_text and " on " in lower_text)
     )
+    _is_login_task = any(p in lower_text for p in ["log on", "log in", "login", "sign in", "sign up", "log into", "sign into", "authenticate"])
     
-    has_web_intent = _is_web_verb and _is_multi_step
+    has_web_intent = (_is_web_verb and _is_multi_step) or _is_login_task
     
-    if has_web_intent and len(text.split()) >= 4:
+    if has_web_intent and len(text.split()) >= 2:
         from Core.latency import tracker
         tracker.mark_checkpoint("Local Fast Commands")
         
@@ -352,7 +355,7 @@ def handle_speech_recognized(text):
 Command: "{text}"
 
 Return ONLY a JSON object:
-{{"url": "the website domain (e.g. youtube.com, render.com)", "goal": "the clean action to perform (e.g. 'Search for electrochemistry one shot and click the first result')", "is_web_task": true}}
+{{"url": "the website domain (e.g. youtube.com, render.com, discord.com)", "goal": "the clean action to perform (e.g. 'Search for X', 'Log in to Discord')", "is_web_task": true}}
 
 If this is NOT a web task, return: {{"is_web_task": false}}
 
@@ -360,6 +363,7 @@ RULES:
 - The goal should NOT include "open" or the website name. Just the clean action.
 - If the user says "search for X", goal = "Search for X"  
 - If the user says "play X on Y", url = Y, goal = "Search for X and play it"
+- If the user says "log on to X" or "login to X" or "sign in to X", url = X, goal = "Log in to X"
 - If the command involves multiple sites, url = the first site, goal = the full multi-site workflow."""
                 }],
                 temperature=0.0,
@@ -404,9 +408,9 @@ RULES:
     if route_decision.mode == "FAST" and route_decision.category in ("question", "conversation"):
         intent_data = {"intent": "general", "target": "", "action_type": ""}
         tracker.mark_checkpoint("Hybrid Router (Fast <15ms)")
-    elif route_decision.mode == "COMPLEX" and route_decision.category == "coding_project":
+    elif route_decision.mode == "COMPLEX" and route_decision.category in ("coding_project", "task", "web_action"):
         goal_text = route_decision.task_spec.get("goal", text)
-        intent_data = {"intent": "agentic_task", "target": goal_text, "action_type": "coding"}
+        intent_data = {"intent": "agentic_task", "target": goal_text, "action_type": route_decision.fast_path_action or "task"}
         tracker.mark_checkpoint("Hybrid Router (Complex)")
     else:
         # Fallback to domain classifier for specific V2 tools (singing, study, client hunter, etc.)
@@ -786,7 +790,7 @@ def handle_intent(data):
         return
 
     elif intent == "agentic_task":
-        goal = target if target else text
+        goal = text if len(text.split()) > len(target.split()) else (target or text)
         speech_queue.put("Got it. I'll work on that in the background.")
         
         from agents.background import BackgroundManager

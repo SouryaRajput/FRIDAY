@@ -66,7 +66,10 @@ def get_cached_answer(question, semantic=True):
     dynamic_keywords = {
         "weather", "news", "today", "tonight", "tomorrow", "yesterday", 
         "now", "current", "currently", "latest", "score", "time", "date",
-        "price", "stocks", "market", "live"
+        "price", "stocks", "market", "live",
+        "open", "launch", "close", "log", "login", "sign", "signin",
+        "click", "type", "press", "run", "execute", "build", "create",
+        "delete", "remove", "play", "watch", "stream"
     }
     
     import re
@@ -123,7 +126,10 @@ def store_answer(question, answer):
     dynamic_keywords = {
         "weather", "news", "today", "tonight", "tomorrow", "yesterday", 
         "now", "current", "currently", "latest", "score", "time", "date",
-        "price", "stocks", "market", "live"
+        "price", "stocks", "market", "live",
+        "open", "launch", "close", "log", "login", "sign", "signin",
+        "click", "type", "press", "run", "execute", "build", "create",
+        "delete", "remove", "play", "watch", "stream"
     }
     
     import re

@@ -86,6 +86,24 @@ class FastIntentClassifier:
                     "duration_ms": (time.perf_counter() - t0) * 1000
                 }
 
+        # 1b. Check for Login / Web / Account Automation Actions
+        login_match = re.search(r'\b(?:log\s*(?:in|on)|sign\s*(?:in|up)|authenticate)\b(?:\s+(?:to|into|on))?\s*([a-zA-Z0-9_\-\. ]+)?', lower)
+        if login_match:
+            site_target = login_match.group(1).strip() if login_match.group(1) else ""
+            return {
+                "mode": "COMPLEX",
+                "category": "task",
+                "fast_path_action": "login",
+                "task_spec": {
+                    "goal": clean,
+                    "target_site": site_target,
+                    "action": "login",
+                    "requires_planning": True
+                },
+                "confidence": 0.95,
+                "duration_ms": (time.perf_counter() - t0) * 1000
+            }
+
         # 2. Check for Lightweight Tool Actions
         for pattern, action_name in self.LIGHTWEIGHT_ACTIONS:
             match = re.search(pattern, lower)
