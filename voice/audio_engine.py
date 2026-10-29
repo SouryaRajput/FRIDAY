@@ -175,6 +175,7 @@ def listen():
     # Wake detection streak tracking
     wake_streak = 0
     sleeping_silence_frames = 0
+    wake_silence_wait = 0
     
     # Rate limiter for partial STT (prevent Groq 429s)
     partial_stt_count = 0
@@ -237,34 +238,32 @@ def listen():
             pre_buffer_for_lock.pop(0)
 
         # -----------------------
-        # 2. WAKE DETECTION (Only when SLEEPING and wake not already in progress)
+        # 2. WAKE DETECTION (Only when SLEEPING)
         # -----------------------
         wake_detected = False
-        detected_engine = ""
-        detected_confidence = 0.0
-        if sm.current == AgentState.SLEEPING and not state.WAKE_TRIGGERED:
+        if sm.current == AgentState.SLEEPING:
             # Engine A: openWakeWord ONNX acoustic model ('hey_jarvis')
+            # Gold-standard offline wake word spotter with ~0 false alarms on background speech/lectures
             if ow_model is not None:
                 try:
                     pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
-                    score = pred.get("hey_jarvis", 0.0)
-                    if score >= 0.5:
+                    if pred.get("hey_jarvis", 0.0) >= 0.6:
                         wake_detected = True
-                        detected_engine = "openwakeword"
-                        detected_confidence = float(score)
                         ow_model.reset()
                 except Exception:
                     pass
 
-            # Engine B: Vosk streaming recognizer
-            if not wake_detected and vosk_rec is not None:
+            # Engine B: Porcupine (if key configured)
+            if not wake_detected and porcupine is not None:
+                wake_detected = (porcupine.process(pcm_unpacked) >= 0)
+
+            # Engine C: Vosk streaming recognizer (fallback only if neural spotters unavailable)
+            if not wake_detected and ow_model is None and porcupine is None and vosk_rec is not None:
                 if vosk_rec.AcceptWaveform(pcm_mono):
                     res = json.loads(vosk_rec.Result())
                     res_words = res.get("text", "").lower().split()
                     if any(w in res_words for w in _target_wake_words):
                         wake_detected = True
-                        detected_engine = "vosk"
-                        detected_confidence = 0.8
                     vosk_rec.Reset()
                     wake_streak = 0
                 else:
@@ -273,10 +272,8 @@ def listen():
                     part_words = part_text.split()
                     if any(w in part_words for w in _target_wake_words):
                         wake_streak += 1
-                        if wake_streak >= 2:
+                        if wake_streak >= 3:
                             wake_detected = True
-                            detected_engine = "vosk"
-                            detected_confidence = 0.8
                             vosk_rec.Reset()
                             wake_streak = 0
                     else:
@@ -288,18 +285,14 @@ def listen():
                                 sleeping_silence_frames = 0
                         else:
                             sleeping_silence_frames = 0
-
-            # Engine C: Porcupine (if key configured)
-            if not wake_detected and porcupine is not None:
-                if porcupine.process(pcm_unpacked) >= 0:
-                    wake_detected = True
-                    detected_engine = "porcupine"
-                    detected_confidence = 1.0
         else:
             wake_streak = 0
             sleeping_silence_frames = 0
 
         if wake_detected:
+            if time.time() - last_wake_time < 1.5:
+                continue
+
             last_wake_time = time.time()
             print("🔥 Wake detected")
             
@@ -331,21 +324,30 @@ def listen():
                 threading.Thread(target=_extract_lock, args=(audio_np_lock,), daemon=True).start()
 
             state.WAKE_TRIGGERED = True
-            state.WAKE_ENGINE = detected_engine
-            state.WAKE_CONFIDENCE = detected_confidence
             state.INTERRUPT = True
             state.CURRENT_STREAM_ID += 1
             vad.reset()
 
-            # Preserve the wake word audio from pre_buffer_for_lock (~1.5s = 48 frames)
-            audio_buffer = list(pre_buffer_for_lock[-48:]) if len(pre_buffer_for_lock) > 0 else list(pre_buffer)
-            speech_started = True
+            audio_buffer = []
+            speech_started = False
             silence_frames = 0
             energy_drop_frames = 0
             peak_rms = 0
+            wake_silence_wait = 0
             listen.abort_current_speech = False
             listen.early_future = None
-            # Fall directly through to record continuous speech (no continue)
+            continue
+
+        # If wake word was just detected and user remains silent (waiting for Orion to acknowledge),
+        # return after ~384ms (12 frames) so Orion says "Yes?" and enters LISTENING mode immediately!
+        if state.WAKE_TRIGGERED and not speech_started:
+            if not vad.is_speech(pcm_mono, config.voice.rate):
+                wake_silence_wait += 1
+                if wake_silence_wait >= 12:  # ~384ms pause after wake word
+                    wake_silence_wait = 0
+                    return None, None
+            else:
+                wake_silence_wait = 0
 
         # -----------------------
         # 3. AUTO-SLEEP TIMEOUT

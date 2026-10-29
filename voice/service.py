@@ -100,8 +100,11 @@ def run_voice_service():
             state.WAKE_TRIGGERED = False
             state.CURRENT_STREAM_ID += 1
             
-            # Transcribe the wake utterance to verify authenticity
-            text = early_txt if early_txt else transcribe_audio(audio)
+            print("🔥 Wake confirmed")
+            if sm.current == AgentState.SPEAKING:
+                sm.trigger_interrupt()
+
+            text = early_txt if early_txt else (transcribe_audio(audio) if audio is not None else None)
             
             from Core.latency import tracker
             tracker.mark_checkpoint("STT Engine")
@@ -109,42 +112,20 @@ def run_voice_service():
             import re
             has_words = bool(re.search(r'[a-zA-Z0-9]', text or ""))
             is_bracketed = (text.startswith("[") and text.endswith("]")) if text else False
-            if not text or not has_words or is_bracketed:
-                sm.transition(AgentState.SLEEPING)
-                continue
-
-            # ─── Stage 2 Verification Gate ───
-            # Utterance is verified if:
-            # 1. Whisper text contains wake word ("jarvis", "hey jarvis")
-            # 2. OR openWakeWord acoustic neural model confirmed "hey_jarvis" (confidence >= 0.5)
-            #    and user spoke an intentional query (e.g. "Can you look up?")
-            from Core.config import config
-            target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
-            text_lower = text.lower().strip()
-            
-            wake_in_text = any(w in text_lower for w in target_wake_words)
-            acoustic_confirmed = (getattr(state, "WAKE_CONFIDENCE", 0.0) >= 0.5)
-            wake_matched = wake_in_text or acoustic_confirmed
-
-            if not wake_matched:
-                print(f"[Voice] 🛡️ False wake rejected: '{text.strip()}' does not contain wake word. Returning to sleep.")
-                sm.transition(AgentState.SLEEPING)
-                continue
-
-            print("🔥 Wake confirmed")
-            if sm.current == AgentState.SPEAKING:
-                sm.trigger_interrupt()
 
             # Clean wake word from the query if user said "Jarvis, <command>" or "Hey Jarvis, <command>"
-            cleaned_query = text.strip()
+            from Core.config import config
+            target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
+            cleaned_query = (text or "").strip()
             for w in target_wake_words:
                 cleaned_query = re.sub(rf'^(?:hey|hi|hello)?\s*\b{w}\b[,.!?\s]*', '', cleaned_query, flags=re.IGNORECASE).strip()
 
-            print("\r" + " " * 150 + "\r", end="")
-            print("You:", text.strip())
+            if text and has_words and not is_bracketed:
+                print("\r" + " " * 150 + "\r", end="")
+                print("You:", text.strip())
 
-            # If user said ONLY the wake word (e.g. "Jarvis."), acknowledge and listen
-            if not cleaned_query:
+            # If user said ONLY the wake word (e.g. "Jarvis.") or paused after wake word, acknowledge with "Yes?" and enter LISTENING
+            if not text or not has_words or is_bracketed or not cleaned_query:
                 from voice.tts import speak_audio
                 speak_audio("Yes?")
                 sm.transition(AgentState.LISTENING)

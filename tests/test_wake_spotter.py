@@ -76,30 +76,24 @@ class WakeSpotterTests(unittest.TestCase):
         self.assertTrue(wake_detected)
         self.assertEqual(wake_streak, 0)
 
-    def test_stage2_verification_gate_rejects_lecture(self):
+    def test_wake_flow_does_not_require_double_jarvis(self):
+        import re
         target_wake_words = ["jarvis"]
         
-        # Audio from video that does not contain 'jarvis' must be rejected
-        video_transcriptions = [
-            "Newlass.",
-            "Socho, Socho ki yeh jo condition di hui hai",
-            "This whole thing is called 180 degree.",
-            "Linear Pair.",
-            "I think this is a bit of an effort."
-        ]
-        for vt in video_transcriptions:
-            wake_matched = any(w in vt.lower() for w in target_wake_words)
-            self.assertFalse(wake_matched, f"Expected {vt} to be rejected by Stage 2 verification gate")
+        # Test Case 1: User says only "Jarvis" -> acknowledges with "Yes?" and enters LISTENING
+        text_only_wake = "Jarvis."
+        cleaned_1 = re.sub(r'^(?:hey|hi|hello)?\s*\bjarvis\b[,.!?\s]*', '', text_only_wake, flags=re.IGNORECASE).strip()
+        self.assertEqual(cleaned_1, "")  # triggers "Yes?"
 
-        # Legitimate wake utterances must be accepted
-        legit_utterances = [
-            "Jarvis.",
-            "Jarvis, open Chrome.",
-            "Hey Jarvis, what's the weather?"
-        ]
-        for lu in legit_utterances:
-            wake_matched = any(w in lu.lower() for w in target_wake_words)
-            self.assertTrue(wake_matched, f"Expected {lu} to be accepted by Stage 2 verification gate")
+        # Test Case 2: User says command immediately after wake word -> executes without repeating "Jarvis"
+        text_with_command = "Can you look up?"
+        cleaned_2 = re.sub(r'^(?:hey|hi|hello)?\s*\bjarvis\b[,.!?\s]*', '', text_with_command, flags=re.IGNORECASE).strip()
+        self.assertEqual(cleaned_2, "Can you look up?")  # executes directly!
+
+        # Test Case 3: User says "Jarvis, can you look up?" in one breath -> strips wake word and executes
+        text_full = "Jarvis, can you look up?"
+        cleaned_3 = re.sub(r'^(?:hey|hi|hello)?\s*\bjarvis\b[,.!?\s]*', '', text_full, flags=re.IGNORECASE).strip()
+        self.assertEqual(cleaned_3, "can you look up?")  # executes directly!
 
     def test_wake_query_cleaning(self):
         import re
@@ -129,21 +123,6 @@ class WakeSpotterTests(unittest.TestCase):
             self.assertIn("hey_jarvis", pred)
         except ImportError:
             self.skipTest("openwakeword not installed")
-
-
-    def test_acoustic_confirmation_allows_queries_without_explicit_wake_string(self):
-        target_wake_words = ["jarvis"]
-        text_query = "Can you look up?"
-        
-        # Without acoustic confirmation, rejected (e.g. video noise)
-        confidence_low = 0.0
-        matched_low = any(w in text_query.lower() for w in target_wake_words) or (confidence_low >= 0.5)
-        self.assertFalse(matched_low)
-        
-        # With openWakeWord acoustic confirmation, accepted
-        confidence_high = 0.85
-        matched_high = any(w in text_query.lower() for w in target_wake_words) or (confidence_high >= 0.5)
-        self.assertTrue(matched_high)
 
 
 if __name__ == "__main__":
