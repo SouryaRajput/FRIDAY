@@ -10,8 +10,8 @@ voice:
   vad_aggressiveness: 3
   frame_size: 512
   volume_threshold_rms: 400
-  auto_sleep_idle_timeout: 45
-  auto_sleep_followup_timeout: 45
+  auto_sleep_idle_timeout: 15
+  auto_sleep_followup_timeout: 15
   mute_duration_after_speech: 1.0
 
 ai:

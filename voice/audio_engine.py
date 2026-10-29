@@ -211,27 +211,37 @@ def listen():
             continue
 
         # -----------------------
-        # 2. WAKE DETECTION
+        # 2. WAKE DETECTION (Only when SLEEPING)
         # -----------------------
         wake_detected = False
-        if vosk_rec is not None:
-            if vosk_rec.AcceptWaveform(pcm_mono):
-                res = json.loads(vosk_rec.Result())
-                if any(w in res.get("text", "").lower() for w in ("jarvis", "orion")):
-                    wake_detected = True
-                    vosk_rec.Reset()
+        if sm.current == AgentState.SLEEPING:
+            # Measure frame RMS energy to reject low-volume background laptop video / lectures
+            sum_squares = sum(s * s for s in pcm_unpacked)
+            frame_rms = math.sqrt(sum_squares / len(pcm_unpacked))
+            
+            # Near-field conversational volume threshold (rejects distant/quiet audio from videos)
+            is_near_voice = frame_rms >= 300 and vad.is_speech(pcm_mono, config.voice.rate)
+            
+            if is_near_voice:
+                if vosk_rec is not None:
+                    if vosk_rec.AcceptWaveform(pcm_mono):
+                        res = json.loads(vosk_rec.Result())
+                        res_words = res.get("text", "").lower().split()
+                        # Strict validation: wake word must be standalone or at start, not embedded in running lecture speech
+                        if res_words and res_words[0] in ("jarvis", "orion") and len(res_words) <= 3:
+                            wake_detected = True
+                        vosk_rec.Reset()
+                elif porcupine is not None:
+                    wake_detected = (porcupine.process(pcm_unpacked) >= 0)
+                elif ow_model is not None:
+                    pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
+                    if pred.get("hey_jarvis", 0.0) >= 0.7:
+                        wake_detected = True
+                        ow_model.reset()
             else:
-                part = json.loads(vosk_rec.PartialResult())
-                if any(w in part.get("partial", "").lower() for w in ("jarvis", "orion")):
-                    wake_detected = True
+                # Discard Kaldi accumulator if silence or quiet video playback
+                if vosk_rec is not None and frame_rms < 150:
                     vosk_rec.Reset()
-        elif porcupine is not None:
-            wake_detected = (porcupine.process(pcm_unpacked) >= 0)
-        elif ow_model is not None:
-            pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
-            if pred.get("hey_jarvis", 0.0) >= 0.5:
-                wake_detected = True
-                ow_model.reset()
 
         if wake_detected:
             if time.time() - last_wake_time < 2:
