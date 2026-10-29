@@ -101,6 +101,35 @@ class WakeSpotterTests(unittest.TestCase):
             wake_matched = any(w in lu.lower() for w in target_wake_words)
             self.assertTrue(wake_matched, f"Expected {lu} to be accepted by Stage 2 verification gate")
 
+    def test_wake_query_cleaning(self):
+        import re
+        target_wake_words = ["jarvis"]
+        test_cases = [
+            ("Jarvis", ""),
+            ("Jarvis.", ""),
+            ("Hey Jarvis", ""),
+            ("Hey Jarvis.", ""),
+            ("Hey Jarvis, open Chrome", "open Chrome"),
+            ("Jarvis, what is 2 plus 2?", "what is 2 plus 2?"),
+            ("Hello Jarvis, start Spotify", "start Spotify"),
+        ]
+        for input_text, expected_query in test_cases:
+            cleaned = input_text.strip()
+            for w in target_wake_words:
+                cleaned = re.sub(rf'^(?:hey|hi|hello)?\s*\b{w}\b[,.!?\s]*', '', cleaned, flags=re.IGNORECASE).strip()
+            self.assertEqual(cleaned, expected_query)
+
+    def test_openwakeword_loads_and_detects(self):
+        try:
+            from openwakeword.model import Model as OWModel
+            ow = OWModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
+            self.assertIsNotNone(ow)
+            dummy = np.zeros(512, dtype=np.int16)
+            pred = ow.predict(dummy)
+            self.assertIn("hey_jarvis", pred)
+        except ImportError:
+            self.skipTest("openwakeword not installed")
+
 
 if __name__ == "__main__":
     unittest.main()

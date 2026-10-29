@@ -129,10 +129,10 @@ def run_voice_service():
             if sm.current == AgentState.SPEAKING:
                 sm.trigger_interrupt()
 
-            # Clean wake word from the query if user said "Jarvis, <command>"
+            # Clean wake word from the query if user said "Jarvis, <command>" or "Hey Jarvis, <command>"
             cleaned_query = text.strip()
             for w in target_wake_words:
-                cleaned_query = re.sub(rf'^\b{w}\b[,.!?\s]*', '', cleaned_query, flags=re.IGNORECASE).strip()
+                cleaned_query = re.sub(rf'^(?:hey|hi|hello)?\s*\b{w}\b[,.!?\s]*', '', cleaned_query, flags=re.IGNORECASE).strip()
 
             print("\r" + " " * 150 + "\r", end="")
             print("You:", text.strip())

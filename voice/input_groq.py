@@ -11,7 +11,8 @@ SAMPLE_RATE = 16000
 # Context prompt to bias Whisper vocabulary towards voice commands,
 # suppress phonetic drift, and eliminate background noise hallucinations.
 DEFAULT_WHISPER_PROMPT = (
-    "ORION desktop assistant. Commands: Open Chrome, Netflix, VS Code, Terminal, Spotify, Safari. "
+    "ORION desktop assistant. Wake words: Jarvis, Hey Jarvis. "
+    "Commands: Open Chrome, Netflix, VS Code, Terminal, Spotify, Safari. "
     "First open, Launch, Search, Play, Check, Run, Inspect, Audit, What is, How to. "
     "Python, React, Tailwind, Git, API."
 )
