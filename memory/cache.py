@@ -38,8 +38,8 @@ def get_model():
     return _model
 
 def preload_model():
-    """Optionally warm the semantic model without slowing normal voice startup."""
-    if os.getenv("SEMANTIC_CACHE_PRELOAD", "0") != "1":
+    """Warm the semantic cache model asynchronously in a background thread without blocking voice startup."""
+    if os.getenv("SEMANTIC_CACHE_DISABLE", "0") == "1":
         return
     threading.Thread(target=get_model, daemon=True, name="preload-cache-model").start()
 
@@ -113,6 +113,11 @@ def get_cached_answer(question, semantic=True):
 
 def store_answer(question, answer):
     if len(question.split()) < 4:
+        return
+
+    # Do not cache error or refusal responses
+    answer_lower = answer.lower()
+    if any(phrase in answer_lower for phrase in ["can't launch", "cannot launch", "trouble connecting", "sorry, i had trouble", "error:"]):
         return
 
     dynamic_keywords = {

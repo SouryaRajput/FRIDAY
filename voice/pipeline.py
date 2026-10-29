@@ -652,43 +652,29 @@ def handle_intent(data):
             speech_queue.put(f"Launched {workspace} workspace.")
             return
                 
-        if text.startswith("open "):
-            app = text.replace("open ", "").strip()
+        # Dynamic Multi-Target Application / Web Service Launcher
+        from Core.system_control import parse_open_targets, open_multiple_dynamic
+        targets = parse_open_targets(text, target)
+        
+        if targets:
+            results = open_multiple_dynamic(targets)
+            opened = []
+            for r in results:
+                if r["success"]:
+                    if r["kind"] == "app":
+                        opened.append(r["detail"])
+                    else:
+                        opened.append(r["target"].title())
             
-            # Explicitly asking for a website
-            search_query = app
-            if "on web" in app or "website" in app:
-                search_query = app.replace("on web", "").replace("website", "").strip()
-                from duckduckgo_search import DDGS
-                try:
-                    with DDGS() as ddgs:
-                        results = list(ddgs.text(search_query, max_results=1))
-                        if results:
-                            import webbrowser
-                            webbrowser.open(results[0]["href"])
-                            speech_queue.put(f"Opening {search_query} on the web.")
-                            return
-                except:
-                    pass
-
-            # Try local app first
-            if open_app(app): 
-                speech_queue.put(f"Opening {app}")
+            if opened:
+                if len(opened) == 1:
+                    speech_queue.put(f"Opening {opened[0]}.")
+                elif len(opened) == 2:
+                    speech_queue.put(f"Opening {opened[0]} and {opened[1]}.")
+                else:
+                    speech_queue.put(f"Opening {', '.join(opened[:-1])}, and {opened[-1]}.")
             else:
-                # Dynamic fallback: Search web and open top result
-                from duckduckgo_search import DDGS
-                try:
-                    with DDGS() as ddgs:
-                        results = list(ddgs.text(search_query, max_results=1))
-                        if results:
-                            import webbrowser
-                            webbrowser.open(results[0]["href"])
-                            speech_queue.put(f"I couldn't find an app for {search_query}, but I opened the website for you.")
-                        else:
-                            speech_queue.put(f"I couldn't find {search_query} on your system or the web.")
-                except Exception as e:
-                    print(f"Web fallback error: {e}")
-                    speech_queue.put(f"I couldn't find {app}")
+                speech_queue.put(f"I couldn't open {', '.join(targets)}.")
             return
 
     elif intent == "study_mode":
