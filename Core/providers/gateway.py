@@ -227,7 +227,7 @@ def _build_default_gateway() -> ModelProviderGateway:
         name="groq",
         base_url="https://api.groq.com/openai/v1",
         api_key_env="GROQ_API_KEY",
-        default_model="llama-3.3-70b-versatile"
+        default_model=os.getenv("GROQ_COMPLEX_MODEL", os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"))
     )
 
     # 2. Gemini Direct Provider

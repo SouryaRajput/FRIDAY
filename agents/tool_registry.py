@@ -163,8 +163,9 @@ def _llm_analyze(prompt: str, data: str = "") -> str:
     client = Groq(api_key=os.getenv("GROQ_API_KEY"))
     messages = [{"role": "user", "content": f"{prompt}\n\nData:\n{data}" if data else prompt}]
     try:
+        model_name = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=model_name,
             messages=messages,
             temperature=0.3,
             max_tokens=1000

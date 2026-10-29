@@ -1,7 +1,7 @@
 """
 LLM helper.
 ===========
-A thin wrapper over ORION's LLM provider (Groq, ``llama-3.1-8b-instant``) used
+A thin wrapper over ORION's LLM provider (Groq, ``qwen/qwen3.8-27b``) used
 across Client Hunter for the *judgement* tasks — analysing a project, expanding
 pains, writing human outreach.
 
@@ -28,7 +28,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-_MODEL = "llama-3.1-8b-instant"
+_MODEL = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 _API_KEY = os.getenv("GROQ_API_KEY")
 
 _client = None

@@ -343,8 +343,9 @@ def handle_speech_recognized(text):
             import os
             from groq import Groq
             groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+            model_name = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
             parse_response = groq_client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
+                model=model_name,
                 messages=[{
                     "role": "user",
                     "content": f"""Parse this voice command into a web automation task.
