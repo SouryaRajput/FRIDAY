@@ -90,12 +90,17 @@ except Exception:
     porcupine = None
 
 vosk_rec = None
+_target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
+if not _target_wake_words:
+    _target_wake_words = ["jarvis"]
+
 try:
     import vosk
     vosk.SetLogLevel(-1)
     _vosk_model = vosk.Model(lang="en-us")
-    vosk_rec = vosk.KaldiRecognizer(_vosk_model, 16000, '["jarvis", "orion", "[unk]"]')
-    print("[Voice Engine] 🟢 Local Keyword Spotter active: listening for 'jarvis' (100% offline, zero keys).")
+    _vosk_grammar = json.dumps(_target_wake_words + ["[unk]"])
+    vosk_rec = vosk.KaldiRecognizer(_vosk_model, 16000, _vosk_grammar)
+    print(f"[Voice Engine] 🟢 Local Keyword Spotter active: listening for {', '.join(_target_wake_words)} (100% offline, zero keys).")
 except Exception as e:
     print(f"[Voice Engine] ⚠️ Vosk keyword spotter initialization failed: {e}")
 
@@ -170,6 +175,10 @@ def listen():
     ENERGY_DROP_THRESHOLD = 0.25  # 25% of peak = user stopped, background noise remains
     ENERGY_DROP_REQUIRED = 15    # ~480ms of consistent energy drop = speech ended
     
+    # Wake detection streak tracking
+    wake_streak = 0
+    sleeping_silence_frames = 0
+    
     # Rate limiter for partial STT (prevent Groq 429s)
     partial_stt_count = 0
     MAX_PARTIAL_STT = 5  # Max partial calls per listen() session
@@ -215,33 +224,47 @@ def listen():
         # -----------------------
         wake_detected = False
         if sm.current == AgentState.SLEEPING:
-            # Measure frame RMS energy to reject low-volume background laptop video / lectures
-            sum_squares = sum(s * s for s in pcm_unpacked)
-            frame_rms = math.sqrt(sum_squares / len(pcm_unpacked))
-            
-            # Near-field conversational volume threshold (rejects distant/quiet audio from videos)
-            is_near_voice = frame_rms >= 300 and vad.is_speech(pcm_mono, config.voice.rate)
-            
-            if is_near_voice:
-                if vosk_rec is not None:
-                    if vosk_rec.AcceptWaveform(pcm_mono):
-                        res = json.loads(vosk_rec.Result())
-                        res_words = res.get("text", "").lower().split()
-                        # Strict validation: wake word must be standalone or at start, not embedded in running lecture speech
-                        if res_words and res_words[0] in ("jarvis", "orion") and len(res_words) <= 3:
-                            wake_detected = True
-                        vosk_rec.Reset()
-                elif porcupine is not None:
-                    wake_detected = (porcupine.process(pcm_unpacked) >= 0)
-                elif ow_model is not None:
-                    pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
-                    if pred.get("hey_jarvis", 0.0) >= 0.7:
+            if vosk_rec is not None:
+                if vosk_rec.AcceptWaveform(pcm_mono):
+                    res = json.loads(vosk_rec.Result())
+                    res_words = res.get("text", "").lower().split()
+                    # Final utterance check: wake word must be strictly at start and not preceded by [unk]
+                    if res_words and res_words[0] in _target_wake_words:
                         wake_detected = True
-                        ow_model.reset()
-            else:
-                # Discard Kaldi accumulator if silence or quiet video playback
-                if vosk_rec is not None and frame_rms < 150:
                     vosk_rec.Reset()
+                    wake_streak = 0
+                else:
+                    part = json.loads(vosk_rec.PartialResult())
+                    part_text = part.get("partial", "").lower().strip()
+                    part_words = part_text.split()
+                    # Real-time partial matching: must strictly start with wake word (never preceded by [unk])
+                    if part_words and part_words[0] in _target_wake_words:
+                        wake_streak += 1
+                        # 3 consecutive frames (~96ms) confirms intent while eliminating single-frame transient noise
+                        if wake_streak >= 3:
+                            wake_detected = True
+                            vosk_rec.Reset()
+                            wake_streak = 0
+                    else:
+                        wake_streak = 0
+                        # If silence follows background lecture/noise, clear accumulated recognizer state
+                        if not vad.is_speech(pcm_mono, config.voice.rate):
+                            sleeping_silence_frames += 1
+                            if sleeping_silence_frames >= 10:  # ~300ms pause
+                                vosk_rec.Reset()
+                                sleeping_silence_frames = 0
+                        else:
+                            sleeping_silence_frames = 0
+            elif porcupine is not None:
+                wake_detected = (porcupine.process(pcm_unpacked) >= 0)
+            elif ow_model is not None:
+                pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
+                if pred.get("hey_jarvis", 0.0) >= 0.7:
+                    wake_detected = True
+                    ow_model.reset()
+        else:
+            wake_streak = 0
+            sleeping_silence_frames = 0
 
         if wake_detected:
             if time.time() - last_wake_time < 2:

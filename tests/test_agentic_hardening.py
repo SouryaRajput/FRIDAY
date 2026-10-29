@@ -93,6 +93,15 @@ class SchedulerTests(unittest.TestCase):
 
 
 class BackgroundManagerTests(unittest.TestCase):
+    def setUp(self):
+        from Core.storage.task_store import TaskStore
+        self.mem_store = TaskStore(db_path=":memory:")
+        self.patcher = patch("Core.storage.default_task_store", self.mem_store)
+        self.patcher.start()
+
+    def tearDown(self):
+        self.patcher.stop()
+
     def test_cancelled_task_is_not_overwritten_as_done(self):
         started = threading.Event()
         release = threading.Event()

@@ -142,6 +142,11 @@ class BackgroundManager:
             try:
                 with cls._lock:
                     if task.status == "cancelled":
+                        try:
+                            from Core.storage import default_task_store
+                            default_task_store.update_task_status(task.id, "cancelled")
+                        except Exception:
+                            pass
                         return
                     task.status = "running"
                 print(f"[BG] Task '{task.name}' ({task.id}) started.")
@@ -167,6 +172,11 @@ class BackgroundManager:
 
                 with cls._lock:
                     if task.status == "cancelled":
+                        try:
+                            from Core.storage import default_task_store
+                            default_task_store.update_task_status(task.id, "cancelled")
+                        except Exception:
+                            pass
                         return
                     task.result = result
                     task.status = "done"
@@ -178,6 +188,11 @@ class BackgroundManager:
             except Exception as e:
                 with cls._lock:
                     if task.status == "cancelled":
+                        try:
+                            from Core.storage import default_task_store
+                            default_task_store.update_task_status(task.id, "cancelled")
+                        except Exception:
+                            pass
                         return
                     task.status = "failed"
                     task.result = f"Task failed: {str(e)}"
@@ -269,12 +284,18 @@ class BackgroundManager:
                 task._future.cancel()
             task.status = "cancelled"
             task.completed_at = time.time()
+        try:
+            from Core.storage import default_task_store
+            default_task_store.update_task_status(task.id, "cancelled")
+        except Exception:
+            pass
         print(f"[BG] Task '{task.name}' ({task.id}) cancelled.")
         return True
 
     @classmethod
     def cancel_all(cls):
         """Cancel all running tasks."""
+        cancelled_ids = []
         with cls._lock:
             for task in cls._tasks.values():
                 if task.status in ("pending", "running"):
@@ -284,6 +305,13 @@ class BackgroundManager:
                         task._future.cancel()
                     task.status = "cancelled"
                     task.completed_at = time.time()
+                    cancelled_ids.append(task.id)
+        for tid in cancelled_ids:
+            try:
+                from Core.storage import default_task_store
+                default_task_store.update_task_status(tid, "cancelled")
+            except Exception:
+                pass
         print("[BG] All background tasks cancelled.")
 
     @classmethod
