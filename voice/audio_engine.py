@@ -7,6 +7,7 @@ import os
 from dotenv import load_dotenv
 import time
 import math
+import json
 
 import voice.state as state
 from Core.state_machine import sm, AgentState
@@ -37,7 +38,17 @@ try:
 except Exception:
     porcupine = None
 
-if porcupine is None:
+vosk_rec = None
+try:
+    import vosk
+    vosk.SetLogLevel(-1)
+    _vosk_model = vosk.Model(lang="en-us")
+    vosk_rec = vosk.KaldiRecognizer(_vosk_model, 16000, '["jarvis", "orion", "[unk]"]')
+    print("[Voice Engine] 🟢 Local Keyword Spotter active: listening for 'jarvis' (100% offline, zero keys).")
+except Exception as e:
+    print(f"[Voice Engine] ⚠️ Vosk keyword spotter initialization failed: {e}")
+
+if vosk_rec is None and porcupine is None:
     try:
         from openwakeword.model import Model as OWModel
         ow_model = OWModel(wakeword_models=["hey_jarvis"], inference_framework="onnx")
@@ -152,7 +163,18 @@ def listen():
         # 2. WAKE DETECTION
         # -----------------------
         wake_detected = False
-        if porcupine is not None:
+        if vosk_rec is not None:
+            if vosk_rec.AcceptWaveform(pcm_mono):
+                res = json.loads(vosk_rec.Result())
+                if any(w in res.get("text", "").lower() for w in ("jarvis", "orion")):
+                    wake_detected = True
+                    vosk_rec.Reset()
+            else:
+                part = json.loads(vosk_rec.PartialResult())
+                if any(w in part.get("partial", "").lower() for w in ("jarvis", "orion")):
+                    wake_detected = True
+                    vosk_rec.Reset()
+        elif porcupine is not None:
             wake_detected = (porcupine.process(pcm_unpacked) >= 0)
         elif ow_model is not None:
             pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
