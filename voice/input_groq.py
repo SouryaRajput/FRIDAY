@@ -8,10 +8,20 @@ from Core.ai import groq_client as client
 
 SAMPLE_RATE = 16000
 
-def transcribe_audio(audio):
+# Context prompt to bias Whisper vocabulary towards voice commands,
+# suppress phonetic drift, and eliminate background noise hallucinations.
+DEFAULT_WHISPER_PROMPT = (
+    "ORION desktop assistant. Commands: Open Chrome, Netflix, VS Code, Terminal, Spotify, Safari. "
+    "First open, Launch, Search, Play, Check, Run, Inspect, Audit, What is, How to. "
+    "Python, React, Tailwind, Git, API."
+)
+
+
+def transcribe_audio(audio, prompt: str = None):
     """
     Transcribes audio using Groq's Whisper API (whisper-large-v3).
     Insanely fast: ~50-100ms latency.
+    Uses vocabulary prompting and greedy decoding (temp=0.0) for high precision in noise.
     """
     try:
         import io
@@ -21,12 +31,16 @@ def transcribe_audio(audio):
         
         # Add a dummy name attribute so the API recognizes it as a file
         wav_io.name = "audio.wav"
+        
+        active_prompt = prompt or DEFAULT_WHISPER_PROMPT
             
         transcription = client.audio.transcriptions.create(
             file=("audio.wav", wav_io),
             model="whisper-large-v3",
             response_format="text",
-            language="en"
+            language="en",
+            prompt=active_prompt,
+            temperature=0.0
         )
             
         text = transcription.strip()
@@ -54,4 +68,3 @@ def transcribe_audio(audio):
     except Exception as e:
         print("[GROQ STT ERROR]", e)
         return None
-

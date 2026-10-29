@@ -18,6 +18,19 @@ class SpeakerVerification:
         self._loading = True
         try:
             import torch
+            
+            # Compatibility shim for PyTorch versions where custom_fwd is under torch.cuda.amp
+            # or where SpeechBrain passes device_type to custom_fwd
+            if hasattr(torch, "cuda") and hasattr(torch.cuda, "amp"):
+                def _shim_custom_fwd(*args, **kwargs):
+                    kwargs.pop("device_type", None)
+                    return torch.cuda.amp.custom_fwd(*args, **kwargs)
+                def _shim_custom_bwd(*args, **kwargs):
+                    kwargs.pop("device_type", None)
+                    return torch.cuda.amp.custom_bwd(*args, **kwargs)
+                torch.amp.custom_fwd = _shim_custom_fwd
+                torch.amp.custom_bwd = _shim_custom_bwd
+
             from speechbrain.inference.speaker import EncoderClassifier
             
             self.device = "cuda" if torch.cuda.is_available() else "cpu"
