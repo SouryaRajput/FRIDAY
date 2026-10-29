@@ -30,7 +30,7 @@ socket.getaddrinfo = new_getaddrinfo
 # Use Groq client for absolute lowest latency with ultra-long keepalive
 http_client = httpx.Client(limits=httpx.Limits(keepalive_expiry=3600.0, max_keepalive_connections=10))
 groq_client = Groq(api_key=GROQ_API_KEY, http_client=http_client) if GROQ_API_KEY else None
-MODEL_NAME = "llama-3.1-8b-instant"
+MODEL_NAME = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 
 # --------------------------------------------------
 # STREAMING RESPONSE (voice + web)
@@ -92,8 +92,18 @@ CRITICAL VOICE RULES (HYPER-REALISTIC ACTING):
         )
     except Exception as e:
         print("[GROQ API ERROR]", e)
-        yield "Sorry, I am having trouble connecting to Groq right now."
-        return
+        try:
+            from Core.providers import default_gateway
+            gw_resp = default_gateway.complete(tier="fast", messages=messages)
+            full_reply = gw_resp.content.strip()
+            add_user_message(text)
+            add_assistant_message(full_reply)
+            yield full_reply
+            return
+        except Exception as gw_e:
+            print("[GATEWAY FALLBACK ERROR]", gw_e)
+            yield "Sorry, I am having trouble connecting to the model service right now."
+            return
 
     full_reply = ""
 

@@ -47,8 +47,9 @@ Output ONLY valid JSON:
 """
 
     try:
+        groq_model = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
         response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=groq_model,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": text}

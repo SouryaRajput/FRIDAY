@@ -32,7 +32,7 @@ Otherwise, if you have enough context to start, generate {num_queries} distinct 
 
     try:
         response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
             messages=[{"role": "user", "content": prompt}],
             temperature=0.3
         )

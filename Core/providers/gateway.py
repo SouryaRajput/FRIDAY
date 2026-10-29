@@ -264,7 +264,7 @@ def _build_default_gateway() -> ModelProviderGateway:
         name="groq_fast",
         base_url="https://api.groq.com/openai/v1",
         api_key_env="GROQ_API_KEY",
-        default_model="llama-3.1-8b-instant"
+        default_model=os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
     )
     gw.register_provider("fast", fast_groq)
     gw.register_provider("fast", gemini_provider)

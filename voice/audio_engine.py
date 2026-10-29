@@ -289,6 +289,7 @@ def listen():
                 listen.partial_in_progress = False
                 listen.last_verification_time = time.time()
                 listen.abort_current_speech = False
+                listen.latest_partial_text = None
 
             silence_frames = 0
             energy_drop_frames = 0  # Reset energy drop counter on speech
@@ -368,6 +369,8 @@ def listen():
                             )
                             from voice.input_groq import transcribe_audio
                             text = transcribe_audio(audio_np_p)
+                            if text:
+                                listen.latest_partial_text = text
                             if text and speech_started: # Only send if still speaking
                                 from voice.pipeline import _send_to_ui
                                 _send_to_ui("user_partial", text)
@@ -382,7 +385,7 @@ def listen():
         # -----------------------
         # EARLY SPECULATIVE STT
         # -----------------------
-        if speech_started and silence_frames == 20: # ~640ms silence, high probability speech is over
+        if speech_started and silence_frames == 12: # ~384ms silence, head-start before end of speech
             import concurrent.futures
             if not hasattr(listen, "stt_executor"):
                 listen.stt_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
@@ -431,10 +434,15 @@ def listen():
             early_txt = None
             if getattr(listen, "early_future", None):
                 try:
-                    early_txt = listen.early_future.result(timeout=3.0)
+                    early_txt = listen.early_future.result(timeout=2.0)
                 except Exception:
                     pass
             listen.early_future = None
+
+            # Fallback to the latest pre-computed partial text if early STT was missed
+            if not early_txt and getattr(listen, "latest_partial_text", None):
+                early_txt = listen.latest_partial_text
+            listen.latest_partial_text = None
 
             return audio_np, early_txt
 
