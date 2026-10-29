@@ -49,10 +49,10 @@ class StateMachine:
         # Notify Desktop UI
         _notify_ui(new_state.name.lower())
         
-        if new_state == AgentState.LISTENING:
-            if self._state != AgentState.PROCESSING:
-                self.last_engaged_time = time.time()
-            self.interrupt_flag = False
+        if new_state in (AgentState.LISTENING, AgentState.PROCESSING):
+            self.last_engaged_time = time.time()
+            if new_state == AgentState.LISTENING:
+                self.interrupt_flag = False
             
         if new_state == AgentState.SLEEPING:
             self.waiting_for_followup = False

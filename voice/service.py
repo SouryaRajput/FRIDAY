@@ -111,7 +111,10 @@ def run_voice_service():
             from Core.latency import tracker
             tracker.mark_checkpoint("STT Engine")
 
-            if not text or (text.startswith("[") and text.endswith("]")) or len(text.split()) < 2:
+            import re
+            has_words = bool(re.search(r'[a-zA-Z0-9]', text or ""))
+            is_bracketed = (text.startswith("[") and text.endswith("]")) if text else False
+            if not text or not has_words or is_bracketed:
                 sm.transition(AgentState.LISTENING)
                 continue
 
@@ -136,7 +139,10 @@ def run_voice_service():
         from Core.latency import tracker
         tracker.mark_checkpoint("STT Engine")
 
-        if not text or (text.startswith("[") and text.endswith("]")) or len(text.split()) < 2:
+        import re
+        has_words = bool(re.search(r'[a-zA-Z0-9]', text or ""))
+        is_bracketed = (text.startswith("[") and text.endswith("]")) if text else False
+        if not text or not has_words or is_bracketed:
             sm.transition(AgentState.LISTENING)
             continue
 
