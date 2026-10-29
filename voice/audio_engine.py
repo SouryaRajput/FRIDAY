@@ -237,16 +237,21 @@ def listen():
             pre_buffer_for_lock.pop(0)
 
         # -----------------------
-        # 2. WAKE DETECTION (Only when SLEEPING)
+        # 2. WAKE DETECTION (Only when SLEEPING and wake not already in progress)
         # -----------------------
         wake_detected = False
-        if sm.current == AgentState.SLEEPING:
+        detected_engine = ""
+        detected_confidence = 0.0
+        if sm.current == AgentState.SLEEPING and not state.WAKE_TRIGGERED:
             # Engine A: openWakeWord ONNX acoustic model ('hey_jarvis')
             if ow_model is not None:
                 try:
                     pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
-                    if pred.get("hey_jarvis", 0.0) >= 0.5:
+                    score = pred.get("hey_jarvis", 0.0)
+                    if score >= 0.5:
                         wake_detected = True
+                        detected_engine = "openwakeword"
+                        detected_confidence = float(score)
                         ow_model.reset()
                 except Exception:
                     pass
@@ -258,6 +263,8 @@ def listen():
                     res_words = res.get("text", "").lower().split()
                     if any(w in res_words for w in _target_wake_words):
                         wake_detected = True
+                        detected_engine = "vosk"
+                        detected_confidence = 0.8
                     vosk_rec.Reset()
                     wake_streak = 0
                 else:
@@ -268,6 +275,8 @@ def listen():
                         wake_streak += 1
                         if wake_streak >= 2:
                             wake_detected = True
+                            detected_engine = "vosk"
+                            detected_confidence = 0.8
                             vosk_rec.Reset()
                             wake_streak = 0
                     else:
@@ -282,15 +291,15 @@ def listen():
 
             # Engine C: Porcupine (if key configured)
             if not wake_detected and porcupine is not None:
-                wake_detected = (porcupine.process(pcm_unpacked) >= 0)
+                if porcupine.process(pcm_unpacked) >= 0:
+                    wake_detected = True
+                    detected_engine = "porcupine"
+                    detected_confidence = 1.0
         else:
             wake_streak = 0
             sleeping_silence_frames = 0
 
         if wake_detected:
-            if time.time() - last_wake_time < 1.5:
-                continue
-
             last_wake_time = time.time()
             print("🔥 Wake detected")
             
@@ -322,19 +331,21 @@ def listen():
                 threading.Thread(target=_extract_lock, args=(audio_np_lock,), daemon=True).start()
 
             state.WAKE_TRIGGERED = True
+            state.WAKE_ENGINE = detected_engine
+            state.WAKE_CONFIDENCE = detected_confidence
             state.INTERRUPT = True
             state.CURRENT_STREAM_ID += 1
             vad.reset()
 
-            # Preserve the wake word audio from pre_buffer_for_lock so Whisper can verify it!
-            audio_buffer = list(pre_buffer_for_lock[-40:]) if len(pre_buffer_for_lock) > 0 else list(pre_buffer)
+            # Preserve the wake word audio from pre_buffer_for_lock (~1.5s = 48 frames)
+            audio_buffer = list(pre_buffer_for_lock[-48:]) if len(pre_buffer_for_lock) > 0 else list(pre_buffer)
             speech_started = True
             silence_frames = 0
             energy_drop_frames = 0
             peak_rms = 0
             listen.abort_current_speech = False
             listen.early_future = None
-            continue
+            # Fall directly through to record continuous speech (no continue)
 
         # -----------------------
         # 3. AUTO-SLEEP TIMEOUT

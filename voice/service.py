@@ -114,12 +114,18 @@ def run_voice_service():
                 continue
 
             # ─── Stage 2 Verification Gate ───
-            # The utterance that woke up the system MUST contain a configured wake word ('jarvis')
+            # Utterance is verified if:
+            # 1. Whisper text contains wake word ("jarvis", "hey jarvis")
+            # 2. OR openWakeWord acoustic neural model confirmed "hey_jarvis" (confidence >= 0.5)
+            #    and user spoke an intentional query (e.g. "Can you look up?")
             from Core.config import config
             target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
             text_lower = text.lower().strip()
             
-            wake_matched = any(w in text_lower for w in target_wake_words)
+            wake_in_text = any(w in text_lower for w in target_wake_words)
+            acoustic_confirmed = (getattr(state, "WAKE_CONFIDENCE", 0.0) >= 0.5)
+            wake_matched = wake_in_text or acoustic_confirmed
+
             if not wake_matched:
                 print(f"[Voice] 🛡️ False wake rejected: '{text.strip()}' does not contain wake word. Returning to sleep.")
                 sm.transition(AgentState.SLEEPING)

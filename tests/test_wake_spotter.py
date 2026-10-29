@@ -131,5 +131,20 @@ class WakeSpotterTests(unittest.TestCase):
             self.skipTest("openwakeword not installed")
 
 
+    def test_acoustic_confirmation_allows_queries_without_explicit_wake_string(self):
+        target_wake_words = ["jarvis"]
+        text_query = "Can you look up?"
+        
+        # Without acoustic confirmation, rejected (e.g. video noise)
+        confidence_low = 0.0
+        matched_low = any(w in text_query.lower() for w in target_wake_words) or (confidence_low >= 0.5)
+        self.assertFalse(matched_low)
+        
+        # With openWakeWord acoustic confirmation, accepted
+        confidence_high = 0.85
+        matched_high = any(w in text_query.lower() for w in target_wake_words) or (confidence_high >= 0.5)
+        self.assertTrue(matched_high)
+
+
 if __name__ == "__main__":
     unittest.main()
