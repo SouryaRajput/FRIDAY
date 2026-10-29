@@ -98,8 +98,7 @@ try:
     import vosk
     vosk.SetLogLevel(-1)
     _vosk_model = vosk.Model(lang="en-us")
-    _vosk_grammar = json.dumps(_target_wake_words + ["[unk]"])
-    vosk_rec = vosk.KaldiRecognizer(_vosk_model, 16000, _vosk_grammar)
+    vosk_rec = vosk.KaldiRecognizer(_vosk_model, 16000)
     print(f"[Voice Engine] 🟢 Local Keyword Spotter active: listening for {', '.join(_target_wake_words)} (100% offline, zero keys).")
 except Exception as e:
     print(f"[Voice Engine] ⚠️ Vosk keyword spotter initialization failed: {e}")

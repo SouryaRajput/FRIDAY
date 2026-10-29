@@ -97,15 +97,10 @@ def run_voice_service():
             continue
 
         if state.WAKE_TRIGGERED:
-            print("🔥 Wake confirmed")
-            if sm.current == AgentState.SPEAKING:
-                sm.trigger_interrupt()
             state.WAKE_TRIGGERED = False
             state.CURRENT_STREAM_ID += 1
             
-            sm.transition(AgentState.PROCESSING)
-            
-            print("🎤 Capturing query...")
+            # Transcribe the wake utterance to verify authenticity
             text = early_txt if early_txt else transcribe_audio(audio)
             
             from Core.latency import tracker
@@ -115,12 +110,42 @@ def run_voice_service():
             has_words = bool(re.search(r'[a-zA-Z0-9]', text or ""))
             is_bracketed = (text.startswith("[") and text.endswith("]")) if text else False
             if not text or not has_words or is_bracketed:
-                sm.transition(AgentState.LISTENING)
+                sm.transition(AgentState.SLEEPING)
                 continue
+
+            # ─── Stage 2 Verification Gate ───
+            # The utterance that woke up the system MUST contain a configured wake word ('jarvis')
+            from Core.config import config
+            target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
+            text_lower = text.lower().strip()
+            
+            wake_matched = any(w in text_lower for w in target_wake_words)
+            if not wake_matched:
+                print(f"[Voice] 🛡️ False wake rejected: '{text.strip()}' does not contain wake word. Returning to sleep.")
+                sm.transition(AgentState.SLEEPING)
+                continue
+
+            print("🔥 Wake confirmed")
+            if sm.current == AgentState.SPEAKING:
+                sm.trigger_interrupt()
+
+            # Clean wake word from the query if user said "Jarvis, <command>"
+            cleaned_query = text.strip()
+            for w in target_wake_words:
+                cleaned_query = re.sub(rf'^\b{w}\b[,.!?\s]*', '', cleaned_query, flags=re.IGNORECASE).strip()
 
             print("\r" + " " * 150 + "\r", end="")
             print("You:", text.strip())
-            bus.emit("SPEECH_RECOGNIZED", text.strip())
+
+            # If user said ONLY the wake word (e.g. "Jarvis."), acknowledge and listen
+            if not cleaned_query:
+                from voice.tts import speak_audio
+                speak_audio("Yes?")
+                sm.transition(AgentState.LISTENING)
+                continue
+
+            sm.transition(AgentState.PROCESSING)
+            bus.emit("SPEECH_RECOGNIZED", cleaned_query)
             continue
 
         # If we are not LISTENING (engaged), ignore audio
