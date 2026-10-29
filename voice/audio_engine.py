@@ -315,7 +315,7 @@ def listen():
             if ow_model is not None:
                 try:
                     pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
-                    if pred.get("hey_jarvis", 0.0) >= 0.6:
+                    if pred.get("hey_jarvis", 0.0) >= 0.45:
                         wake_detected = True
                         ow_model.reset()
                 except Exception:
@@ -325,8 +325,8 @@ def listen():
             if not wake_detected and porcupine is not None:
                 wake_detected = (porcupine.process(pcm_unpacked) >= 0)
 
-            # Engine C: Vosk streaming recognizer (fallback only if neural spotters unavailable)
-            if not wake_detected and ow_model is None and porcupine is None and vosk_rec is not None:
+            # Engine C: Vosk streaming recognizer (Runs concurrently for non-American accents & 'jarvis' standalone)
+            if not wake_detected and vosk_rec is not None:
                 if vosk_rec.AcceptWaveform(pcm_mono):
                     res = json.loads(vosk_rec.Result())
                     res_words = res.get("text", "").lower().split()
@@ -339,11 +339,9 @@ def listen():
                     part_text = part.get("partial", "").lower().strip()
                     part_words = part_text.split()
                     if any(w in part_words for w in _target_wake_words):
-                        wake_streak += 1
-                        if wake_streak >= 3:
-                            wake_detected = True
-                            vosk_rec.Reset()
-                            wake_streak = 0
+                        wake_detected = True
+                        vosk_rec.Reset()
+                        wake_streak = 0
                     else:
                         wake_streak = 0
                         if not vad.is_speech(pcm_mono, config.voice.rate):
