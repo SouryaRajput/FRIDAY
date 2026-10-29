@@ -268,25 +268,41 @@ def handle_speech_recognized(text):
             sm.transition(AgentState.LISTENING)
         return
 
-    # 1.5. Marketing Pipeline Trigger
-    marketing_triggers = ["run the marketing pipeline", "find clients for my project", "find clients", "run lead gen"]
-    if any(t in text.lower() for t in marketing_triggers):
+    # 1.5. Client Hunter Autonomous Pipeline Trigger
+    # Trigger on explicit action commands, leaving general conversational inquiries to the LLM agent
+    client_commands = [
+        "run the marketing pipeline",
+        "run marketing pipeline",
+        "find clients for my project",
+        "find clients for this project",
+        "run client hunter",
+        "launch client hunter",
+        "run lead gen",
+    ]
+    text_clean = text.lower().strip()
+    is_client_cmd = any(cmd in text_clean for cmd in client_commands) or (
+        text_clean in ["find clients", "hunt clients", "get clients"]
+    )
+    if is_client_cmd:
         speech_queue.put("Initializing Autonomous Client Acquisition Pipeline. Firing up the profiling engine now.")
         
         def _run_marketing():
             try:
                 import os
-                from marketing.pipeline import run_pipeline
+                from client_hunter.orchestrator import ClientHunter
                 target_dir = os.getcwd()
-                run_pipeline(target_dir, run_followups=False, speak_fn=lambda msg: speech_queue.put(msg))
+                hunter = ClientHunter()
+                campaign = hunter.find_clients(workspace_path=target_dir)
+                summary = campaign.summary()
+                speech_queue.put(summary)
             except Exception as e:
-                print(f"[MARKETING ERROR] {e}")
-                speech_queue.put("Sorry, I encountered an error running the marketing pipeline.")
+                print(f"[CLIENT HUNTER ERROR] {e}")
+                speech_queue.put("Sorry, I encountered an error running the client acquisition pipeline.")
             finally:
                 # Ensure we return to listening mode when the pipeline finishes
                 sm.transition(AgentState.LISTENING)
                 
-        threading.Thread(target=_run_marketing, daemon=True, name="marketing-pipeline").start()
+        threading.Thread(target=_run_marketing, daemon=True, name="client-hunter-pipeline").start()
         return
 
     # 1.55. Background Task Management & Query Interceptor (<5ms)

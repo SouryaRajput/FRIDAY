@@ -153,7 +153,8 @@ def run_voice_service():
             continue
             
         # Cooldown debounce to prevent echo triggers
-        if time.time() - state.LAST_SPOKEN_TIME < 0.8:
+        mute_cooldown = getattr(config.voice, "mute_duration_after_speech", 1.2)
+        if time.time() - getattr(state, "LAST_SPOKEN_TIME", 0) < mute_cooldown:
             continue
 
         print("🧠 Processing...")

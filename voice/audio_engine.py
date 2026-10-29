@@ -170,9 +170,7 @@ def listen():
     
     # Adaptive energy tracking for noisy environments
     peak_rms = 0
-    energy_drop_frames = 0  # Consecutive frames where energy dropped below 25% of peak
-    ENERGY_DROP_THRESHOLD = 0.25  # 25% of peak = user stopped, background noise remains
-    ENERGY_DROP_REQUIRED = 15    # ~480ms of consistent energy drop = speech ended
+    energy_drop_frames = 0
     
     # Wake detection streak tracking
     wake_streak = 0
@@ -207,15 +205,24 @@ def listen():
         pcm_unpacked = struct.unpack_from("h" * FRAME_SIZE, pcm_mono)
 
         # -----------------------
-        # 1. ULTRA-STRICT MUTE (DEAF WHILE SPEAKING)
+        # 1. ULTRA-STRICT MUTE (DEAF WHILE SPEAKING & COOLDOWN)
         # -----------------------
-        # If JARVIS is speaking, or just finished speaking, or the mic is manually muted:
-        # Completely drop the audio frame. Do not check wake words, do not transcribe.
-        if sm.mic_muted or sm.current == AgentState.SPEAKING or (time.time() - getattr(state, "LAST_SPOKEN_TIME", 0) < 1.0):
+        # If JARVIS is speaking, or hardware audio player is outputting sound, or mic is muted,
+        # or we are in post-speech room echo cooldown: completely drop audio frames and wipe buffers.
+        mute_cooldown = getattr(config.voice, "mute_duration_after_speech", 1.2)
+        if (
+            sm.mic_muted
+            or sm.current == AgentState.SPEAKING
+            or getattr(state, "AUDIO_IS_PLAYING", False)
+            or (time.time() - getattr(state, "LAST_SPOKEN_TIME", 0) < mute_cooldown)
+        ):
             audio_buffer = []
             pre_buffer = []
+            pre_buffer_for_lock = []
             speech_started = False
             silence_frames = 0
+            energy_drop_frames = 0
+            peak_rms = 0
             continue
 
         # -----------------------
@@ -346,8 +353,23 @@ def listen():
         # 5. VAD & VOLUME DETECTION
         # -----------------------
         # Dynamic End-of-Speech and Speculative STT thresholds based on VAD engine
-        eos_frames = 18 if getattr(vad, "is_silero", False) else 38  # ~576ms (Silero) vs ~1200ms (WebRTC)
-        early_stt_frame = 8 if getattr(vad, "is_silero", False) else 12  # ~256ms vs ~384ms
+        # Baseline: ~1088ms (Silero 34 frames) vs ~1408ms (WebRTC 44 frames)
+        base_eos_frames = 34 if getattr(vad, "is_silero", False) else 44
+        early_stt_frame = 18 if getattr(vad, "is_silero", False) else 24
+
+        # Dynamic Syntactic Extension:
+        # If the user's latest partial transcript ended on a connector word or comma,
+        # grant +14 frames (~450ms) extra pause time so they are never interrupted mid-sentence.
+        connector_words = {
+            "and", "or", "for", "with", "to", "because", "that", "like", "so",
+            "but", "dming", "of", "in", "at", "about", "as", "if", "when",
+            "while", "from", "into", "by", "then", "which", "who", "whom",
+            "whose", "where", "also", "plus"
+        }
+        partial_txt = (getattr(listen, "latest_partial_text", "") or "").strip()
+        last_word = partial_txt.rstrip(".,!?").split()[-1].lower() if partial_txt else ""
+        is_connector = (last_word in connector_words) or partial_txt.endswith(",")
+        eos_frames = base_eos_frames + (14 if is_connector else 0)
 
         try:
             is_speech = vad.is_speech(pcm_mono, config.voice.rate)
@@ -376,6 +398,14 @@ def listen():
                 listen.last_verification_time = time.time()
                 listen.abort_current_speech = False
                 listen.latest_partial_text = None
+                listen.early_future = None
+                listen.early_future_buffer_len = 0
+
+            # If the user previously paused (which may have scheduled early_future)
+            # and is now speaking again, invalidate early_future so we transcribe the full speech
+            if silence_frames > 0 and getattr(listen, "early_future", None) is not None:
+                listen.early_future = None
+                listen.early_future_buffer_len = 0
 
             silence_frames = 0
             energy_drop_frames = 0  # Reset energy drop counter on speech
@@ -387,15 +417,16 @@ def listen():
             if frame_rms > peak_rms:
                 peak_rms = frame_rms
             
-            # Adaptive energy-drop detection: human speech has dynamic pauses,
-            # music/TV maintains consistent energy. If energy drops to <25% of
-            # peak for 15+ consecutive frames, the speaker stopped even though
-            # background noise keeps triggering VAD.
-            if peak_rms > 0 and frame_rms < peak_rms * ENERGY_DROP_THRESHOLD:
-                energy_drop_frames += 1
-                if energy_drop_frames >= ENERGY_DROP_REQUIRED and len(audio_buffer) > 10:
-                    # User's voice dropped out — treat as end of speech
-                    silence_frames = eos_frames + 1
+            # Adaptive energy-drop detection: only apply for legacy WebRTC VAD
+            # when stuck on noisy background humming (>3.5s speech).
+            # Never arbitrarily cut off during neural Silero speech.
+            if not getattr(vad, "is_silero", False) and len(audio_buffer) > 110:
+                if peak_rms > 0 and frame_rms < peak_rms * 0.20:
+                    energy_drop_frames += 1
+                    if energy_drop_frames >= 40:
+                        silence_frames = eos_frames + 1
+                else:
+                    energy_drop_frames = 0
             else:
                 energy_drop_frames = 0
             
@@ -471,16 +502,18 @@ def listen():
         # -----------------------
         # EARLY SPECULATIVE STT
         # -----------------------
-        if speech_started and silence_frames == early_stt_frame: # ~256ms (Silero) or ~384ms (WebRTC) silence head-start
+        if speech_started and silence_frames == early_stt_frame: # ~576ms silence head-start
             import concurrent.futures
             if not hasattr(listen, "stt_executor"):
                 listen.stt_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
-            def _early_stt():
+            audio_data_early = b"".join(list(audio_buffer))
+            listen.early_future_buffer_len = len(audio_buffer)
+
+            def _early_stt(early_bytes):
                 try:
-                    audio_data_early = b"".join(list(audio_buffer))
                     audio_np_early = (
-                        np.frombuffer(audio_data_early, dtype=np.int16)
+                        np.frombuffer(early_bytes, dtype=np.int16)
                         .astype(np.float32) / 32768.0
                     )
                     from voice.input_groq import transcribe_audio
@@ -488,13 +521,13 @@ def listen():
                 except Exception:
                     return None
             
-            listen.early_future = listen.stt_executor.submit(_early_stt)
+            listen.early_future = listen.stt_executor.submit(_early_stt, audio_data_early)
 
         # -----------------------
         # END OF SPEECH
         # -----------------------
 
-        # Wait for silence frames (~576ms for Silero VAD, ~1.2s for WebRTC VAD)
+        # Wait for silence frames (~1.1s for Silero VAD, ~1.55s on connector words, ~1.4s for WebRTC VAD)
         if speech_started and silence_frames >= eos_frames:
             
             # 🔥 Ignore ultra-short blips (e.g. typing, breathing) < 0.5s
@@ -504,6 +537,7 @@ def listen():
                 energy_drop_frames = 0
                 peak_rms = 0
                 audio_buffer = []
+                listen.early_future = None
                 continue
 
             audio_data = b"".join(audio_buffer)
@@ -516,27 +550,26 @@ def listen():
             from Core.latency import tracker
             tracker.mark_end_of_speech()
 
-            # Await early STT to finish if it's still running
+            # Early STT check: ONLY use early_txt if NO additional speech frames were spoken after early STT was queued
             early_txt = None
-            if getattr(listen, "early_future", None):
-                try:
-                    early_txt = listen.early_future.result(timeout=2.0)
-                except Exception:
-                    pass
+            if getattr(listen, "early_future", None) is not None:
+                buffered_after_early = len(audio_buffer) - getattr(listen, "early_future_buffer_len", 0)
+                # If only silence frames were added since early_future was scheduled, the transcription is complete!
+                if buffered_after_early <= silence_frames + 2:
+                    try:
+                        early_txt = listen.early_future.result(timeout=1.0)
+                    except Exception:
+                        early_txt = None
             listen.early_future = None
-
-            # Fallback to the latest pre-computed partial text if early STT was missed
-            if not early_txt and getattr(listen, "latest_partial_text", None):
-                early_txt = listen.latest_partial_text
             listen.latest_partial_text = None
 
             return audio_np, early_txt
 
         # -----------------------
-        # SAFETY TIMEOUT (~6 sec)
+        # SAFETY TIMEOUT (~30 sec)
         # -----------------------
 
-        if speech_started and len(audio_buffer) > (config.voice.rate * 6) / FRAME_SIZE:
+        if speech_started and len(audio_buffer) > (config.voice.rate * 30) / FRAME_SIZE:
 
             audio_data = b"".join(audio_buffer)
 

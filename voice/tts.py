@@ -64,8 +64,16 @@ def audio_player():
 
         # Check interrupt before playing
         if sm.interrupt_flag:
+            with audio_queue.mutex:
+                audio_queue.queue.clear()
             audio_queue.task_done()
+            state.AUDIO_IS_PLAYING = False
+            state.LAST_SPOKEN_TIME = time.time()
             continue
+
+        state.AUDIO_IS_PLAYING = True
+        if sm.current != AgentState.SPEAKING:
+            sm.transition(AgentState.SPEAKING)
 
         try:
             # For MP3, fallback to ffplay
@@ -185,20 +193,23 @@ def audio_player():
 
         audio_queue.task_done()
 
-        if audio_queue.empty():
-            with tts_lock:
-                tasks_active = active_tts_tasks > 0
+        with tts_lock:
+            tasks_active = active_tts_tasks > 0
 
-            if not tasks_active and not sm.pipeline_active:
-                if sm.current == AgentState.SPEAKING:
-                    if getattr(sm, "handoff_to_sleep", False):
-                        sm.transition(AgentState.SLEEPING)
-                        sm.handoff_to_sleep = False
-                    else:
-                        sm.transition(AgentState.LISTENING)
-            
-            # Always update LAST_SPOKEN_TIME so the 1.0s room echo buffer applies
+        if audio_queue.empty() and not tasks_active:
+            # Brief cooldown to allow hardware soundcard ring buffer to drain
+            time.sleep(0.12)
+            state.AUDIO_IS_PLAYING = False
             state.LAST_SPOKEN_TIME = time.time()
+
+            if not sm.pipeline_active and sm.current == AgentState.SPEAKING:
+                if getattr(sm, "handoff_to_sleep", False):
+                    sm.transition(AgentState.SLEEPING)
+                    sm.handoff_to_sleep = False
+                elif getattr(sm, "waiting_for_followup", False):
+                    sm.transition(AgentState.LISTENING)
+                else:
+                    sm.transition(AgentState.LISTENING)
 
 # 🚀 START PLAYER THREAD
 threading.Thread(target=audio_player, daemon=True).start()
@@ -658,7 +669,7 @@ def speak_audio(text, pause_ms=0):
             with tts_lock:
                 active_tts_tasks -= 1
 
-            if active_tts_tasks == 0 and audio_queue.empty():
+            if active_tts_tasks == 0 and audio_queue.empty() and not getattr(state, "AUDIO_IS_PLAYING", False):
                 if sm.current == AgentState.SPEAKING:
                     if getattr(sm, "handoff_to_sleep", False):
                         sm.transition(AgentState.SLEEPING)
@@ -669,9 +680,7 @@ def speak_audio(text, pause_ms=0):
                         sm.transition(AgentState.SLEEPING)
                     else:
                         sm.transition(AgentState.LISTENING)
-            
-            # Always update LAST_SPOKEN_TIME so the 1.0s room echo buffer applies
-            state.LAST_SPOKEN_TIME = time.time()
+                state.LAST_SPOKEN_TIME = time.time()
 
     # 🚀 RUN TTS IN PARALLEL
     threading.Thread(target=tts_worker, daemon=True).start()
