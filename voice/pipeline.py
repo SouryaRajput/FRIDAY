@@ -424,6 +424,23 @@ RULES:
     if route_decision.mode == "FAST" and route_decision.category in ("question", "conversation"):
         intent_data = {"intent": "general", "target": "", "action_type": ""}
         tracker.mark_checkpoint("Hybrid Router (Fast <15ms)")
+    elif route_decision.mode == "FAST" and route_decision.category == "web_search":
+        intent_data = {"intent": "web_search", "target": route_decision.task_spec.get("query", text), "action_type": "web_search"}
+        tracker.mark_checkpoint("Hybrid Router (Web Search <15ms)")
+    elif route_decision.mode == "FAST" and route_decision.category == "web_navigation":
+        intent_data = {
+            "intent": "system_control",
+            "target": route_decision.task_spec.get("target", text),
+            "action_type": route_decision.fast_path_action or "web_navigation"
+        }
+        tracker.mark_checkpoint("Hybrid Router (Web Nav <15ms)")
+    elif route_decision.mode == "FAST" and route_decision.category == "lightweight_tool":
+        intent_data = {
+            "intent": "system_control",
+            "target": route_decision.task_spec.get("target", ""),
+            "action_type": route_decision.fast_path_action or "app"
+        }
+        tracker.mark_checkpoint("Hybrid Router (Lightweight Tool <15ms)")
     elif route_decision.mode == "COMPLEX" and route_decision.category in ("coding_project", "task", "web_action"):
         goal_text = route_decision.task_spec.get("goal", text)
         intent_data = {"intent": "agentic_task", "target": goal_text, "action_type": route_decision.fast_path_action or "task"}
@@ -437,11 +454,11 @@ RULES:
             "sing", "singing", "vocal", "vocals", "warm up", "warmup", "pitch",
             "client", "clients", "prospect", "prospects", "lead", "leads",
             "outreach", "follow up", "follow ups", "follow-up", "customers",
-            "search", "news", "weather", 
+            "search", "news", "weather", "web", "online", "internet", "website", "browse", "stream",
             "server", "deploy", "dns", "database", "check",
             "copy", "paste", "login", "fill", "scrape", "find", "automate", "build", "create",
             "extract", "download", "solve", "execute", "run", "calculate", "analyze", "parse", "process",
-            "play", "watch", "stream",
+            "play", "watch",
             "deep research", "research deeply", "research mode", "plan", "compare", "cheapest", "budget", "flights", "hotels",
             "analyse", "investigate", "who is", "detective", "hook", "suggest a reply", "this person", "this company",
             "worth investing", "stock", "research"

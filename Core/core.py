@@ -50,6 +50,9 @@ def think(text):
     if any(x in text for x in ["open", "launch"]):
         return "system"
 
+    if any(x in text for x in ["from the web", "on the web", "search the web", "search online", "check online", "where to watch", "where to stream", "where can i stream", "where can i watch"]):
+        return "web_search"
+
     if any(x in text for x in ["screen", "see", "read"]):
         return "vision"
 
@@ -90,6 +93,10 @@ def delegate(text: str, stream=False, is_urgent=False, mood="neutral"):
 
     if decision == "short":
         return "Yes?"
+
+    if decision == "web_search":
+        from Core.web_searcher import web_search_stream
+        return web_search_stream(text)
 
     # -------------------
     # 3. CONTEXT PREDICTION
