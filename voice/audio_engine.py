@@ -90,16 +90,23 @@ except Exception:
     porcupine = None
 
 vosk_rec = None
-_target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
-if not _target_wake_words:
-    _target_wake_words = ["jarvis"]
+_configured_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
+if not _configured_wake_words:
+    _configured_wake_words = ["jarvis"]
+
+# Common phonetic neighbor recognitions for 'Jarvis' and 'Orion' across all English accents
+WAKE_VARIANTS = {
+    "jarvis", "jarvish", "javis", "charvis", "chavis", 
+    "travis", "tarvis", "javascript", "service", "jobis", "orion"
+}
+_target_wake_words = set(_configured_wake_words).union(WAKE_VARIANTS)
 
 try:
     import vosk
     vosk.SetLogLevel(-1)
     _vosk_model = vosk.Model(lang="en-us")
     vosk_rec = vosk.KaldiRecognizer(_vosk_model, 16000)
-    print(f"[Voice Engine] 🟢 Local Keyword Spotter active: listening for {', '.join(_target_wake_words)} (100% offline, zero keys).")
+    print(f"[Voice Engine] 🟢 Local Keyword Spotter active: listening for {', '.join(_configured_wake_words)} (100% offline, zero keys).")
 except Exception as e:
     print(f"[Voice Engine] ⚠️ Vosk keyword spotter initialization failed: {e}")
 
@@ -151,16 +158,31 @@ class AudioStreamManager:
             print(f"[Voice Engine] ⚠️ Failed querying audio devices: {e}")
 
         # Probe stereo for GCC-PHAT beamforming
+        target_dev_idx = None
+        if os.getenv("AUDIO_DEVICE_INDEX"):
+            try:
+                target_dev_idx = int(os.getenv("AUDIO_DEVICE_INDEX"))
+            except Exception:
+                target_dev_idx = None
+
+        dev_name = "Default"
+        try:
+            dev_info = self.pa.get_device_info_by_index(target_dev_idx) if target_dev_idx is not None else self.pa.get_default_input_device_info()
+            dev_name = dev_info.get("name", "Default")
+        except Exception:
+            pass
+
         try:
             self.stream = self.pa.open(
                 rate=config.voice.rate,
                 channels=2,
                 format=pyaudio.paInt16,
                 input=True,
+                input_device_index=target_dev_idx,
                 frames_per_buffer=FRAME_SIZE
             )
             self.channels = 2
-            print("[Voice Engine] 📡 Multi-channel microphone active. GCC-PHAT Beamforming ENABLED.")
+            print(f"[Voice Engine] 📡 Multi-channel microphone active: {dev_name} (GCC-PHAT Beamforming ENABLED).")
             self.consecutive_errors = 0
             return True
         except Exception:
@@ -173,14 +195,15 @@ class AudioStreamManager:
                 channels=1,
                 format=pyaudio.paInt16,
                 input=True,
+                input_device_index=target_dev_idx,
                 frames_per_buffer=FRAME_SIZE
             )
             self.channels = 1
-            print("[Voice Engine] 🟢 Mono microphone active. Ready for speech.")
+            print(f"[Voice Engine] 🟢 Mono microphone active: {dev_name}. Ready for speech.")
             self.consecutive_errors = 0
             return True
         except Exception as e:
-            print(f"[Voice Engine] ❌ Failed to open microphone stream: {e}")
+            print(f"[Voice Engine] ❌ Failed to open microphone stream on {dev_name}: {e}")
             self.stream = None
             return False
 
@@ -246,6 +269,8 @@ def listen():
     wake_streak = 0
     sleeping_silence_frames = 0
     wake_silence_wait = 0
+    wake_elapsed_frames = 0
+    wake_speech_streak = 0
     
     # Rate limiter for partial STT (prevent Groq 429s)
     partial_stt_count = 0
@@ -315,7 +340,7 @@ def listen():
             if ow_model is not None:
                 try:
                     pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
-                    if pred.get("hey_jarvis", 0.0) >= 0.45:
+                    if pred.get("hey_jarvis", 0.0) >= 0.35:
                         wake_detected = True
                         ow_model.reset()
                 except Exception:
@@ -330,7 +355,7 @@ def listen():
                 if vosk_rec.AcceptWaveform(pcm_mono):
                     res = json.loads(vosk_rec.Result())
                     res_words = res.get("text", "").lower().split()
-                    if any(w in res_words for w in _target_wake_words):
+                    if any(w in _target_wake_words for w in res_words):
                         wake_detected = True
                     vosk_rec.Reset()
                     wake_streak = 0
@@ -338,7 +363,7 @@ def listen():
                     part = json.loads(vosk_rec.PartialResult())
                     part_text = part.get("partial", "").lower().strip()
                     part_words = part_text.split()
-                    if any(w in part_words for w in _target_wake_words):
+                    if any(w in _target_wake_words for w in part_words):
                         wake_detected = True
                         vosk_rec.Reset()
                         wake_streak = 0
@@ -346,7 +371,7 @@ def listen():
                         wake_streak = 0
                         if not vad.is_speech(pcm_mono, config.voice.rate):
                             sleeping_silence_frames += 1
-                            if sleeping_silence_frames >= 15:  # ~480ms pause
+                            if sleeping_silence_frames >= 20:  # ~640ms pause
                                 vosk_rec.Reset()
                                 sleeping_silence_frames = 0
                         else:
@@ -400,20 +425,31 @@ def listen():
             energy_drop_frames = 0
             peak_rms = 0
             wake_silence_wait = 0
+            wake_elapsed_frames = 0
+            wake_speech_streak = 0
             listen.abort_current_speech = False
             listen.early_future = None
             continue
 
-        # If wake word was just detected and user remains silent (waiting for Orion to acknowledge),
-        # return after ~384ms (12 frames) so Orion says "Yes?" and enters LISTENING mode immediately!
+        # Robust post-wake turn detection:
+        # After wake word is triggered, determine whether the user is executing a one-shot query
+        # (speaking continuously) OR pausing for an acknowledgment (Orion saying "Yes?").
         if state.WAKE_TRIGGERED and not speech_started:
-            if not vad.is_speech(pcm_mono, config.voice.rate):
-                wake_silence_wait += 1
-                if wake_silence_wait >= 12:  # ~384ms pause after wake word
-                    wake_silence_wait = 0
-                    return None, None
+            wake_elapsed_frames += 1
+            if vad.is_speech(pcm_mono, config.voice.rate):
+                wake_speech_streak += 1
+                if wake_speech_streak >= 5:  # ~160ms of continuous query speech
+                    speech_started = True
+                    audio_buffer.extend(pre_buffer)
             else:
-                wake_silence_wait = 0
+                wake_speech_streak = 0
+
+            # If user has not launched into a continuous query within ~450ms (14 frames),
+            # acknowledge immediately with "Yes?" and enter active LISTENING mode!
+            if wake_elapsed_frames >= 14 and not speech_started:
+                wake_elapsed_frames = 0
+                wake_speech_streak = 0
+                return None, None
 
         # -----------------------
         # 3. AUTO-SLEEP TIMEOUT
@@ -529,7 +565,7 @@ def listen():
                     try:
                         current_emb = speaker_verifier.compute_embedding(check_audio)
                         sim = speaker_verifier.compute_similarity(active_speaker_embedding, current_emb)
-                        if sim < 0.25: # Strict threshold for ECAPA-TDNN
+                        if sim < 0.15 and not getattr(state, "WAKE_TRIGGERED", False):
                             print(f"\r\033[93m🛑 [Diarization] Blocked background noise/TV (Sim: {sim:.2f})\033[0m")
                             listen.abort_current_speech = True
                     except:

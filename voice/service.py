@@ -116,9 +116,10 @@ def run_voice_service():
             # Clean wake word from the query if user said "Jarvis, <command>" or "Hey Jarvis, <command>"
             from Core.config import config
             target_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["jarvis"])]
+            wake_clean_patterns = target_wake_words + ["javascript", "service", "travis", "orion"]
             cleaned_query = (text or "").strip()
             cleaned_query = re.sub(r'^\[.*?\]\s*', '', cleaned_query)
-            for w in target_wake_words:
+            for w in wake_clean_patterns:
                 cleaned_query = re.sub(rf'^(?:hey|hi|hello|ok|okay)?\s*[,.]?\s*\b{w}\b[,.!?\s]*', '', cleaned_query, flags=re.IGNORECASE).strip()
 
             if text and has_words and not is_bracketed:

@@ -98,20 +98,39 @@ class WakeSpotterTests(unittest.TestCase):
     def test_wake_query_cleaning(self):
         import re
         target_wake_words = ["jarvis"]
+        wake_clean_patterns = target_wake_words + ["javascript", "service", "travis", "orion"]
         test_cases = [
             ("Jarvis", ""),
             ("Jarvis.", ""),
             ("Hey Jarvis", ""),
             ("Hey Jarvis.", ""),
+            ("JavaScript.", ""),
+            ("Hey JavaScript.", ""),
+            ("Service.", ""),
             ("Hey Jarvis, open Chrome", "open Chrome"),
             ("Jarvis, what is 2 plus 2?", "what is 2 plus 2?"),
             ("Hello Jarvis, start Spotify", "start Spotify"),
+            ("JavaScript, start Spotify", "start Spotify"),
         ]
         for input_text, expected_query in test_cases:
             cleaned = input_text.strip()
-            for w in target_wake_words:
+            for w in wake_clean_patterns:
                 cleaned = re.sub(rf'^(?:hey|hi|hello)?\s*\b{w}\b[,.!?\s]*', '', cleaned, flags=re.IGNORECASE).strip()
             self.assertEqual(cleaned, expected_query)
+
+    def test_multi_accent_phonetic_wake_spotting(self):
+        from voice.audio_engine import WAKE_VARIANTS, _target_wake_words
+        self.assertIn("jarvis", _target_wake_words)
+        self.assertIn("javascript", _target_wake_words)
+        self.assertIn("service", _target_wake_words)
+        self.assertIn("travis", _target_wake_words)
+
+        # Check British / Australian non-rhotic output from Kaldi
+        daniel_karen_partials = ["javascript", "hey javascript", "that jarvis"]
+        for partial in daniel_karen_partials:
+            words = partial.split()
+            matched = any(w in _target_wake_words for w in words)
+            self.assertTrue(matched, f"Failed matching {partial}")
 
     def test_openwakeword_loads_and_detects(self):
         try:
