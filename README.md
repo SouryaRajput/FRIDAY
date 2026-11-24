@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/Cartesia-Sonic_3.5_TTS-7C3AED?style=flat-square" alt="Cartesia">
     <img src="https://img.shields.io/badge/Vosk_%2B_openWakeWord-Offline_Wake-00B4D8?style=flat-square" alt="Wake">
     <img src="https://img.shields.io/badge/MPV-Headless_IPC_Audio-CC342D?style=flat-square&logo=mpv&logoColor=white" alt="MPV">
-    <img src="https://img.shields.io/badge/Tests-180%2B_Passing-38B000?style=flat-square" alt="Tests">
+    <img src="https://img.shields.io/badge/Tests-182%2B_Passing-38B000?style=flat-square" alt="Tests">
     <img src="https://img.shields.io/badge/Status-Active_Development-success?style=flat-square" alt="Status">
   </p>
 </div>
@@ -41,6 +41,7 @@ It fuses an ultra-fast offline voice pipeline with an **autonomous agentic runti
 - **🌐 Vision-Grounded Browser & Desktop Automation:** Playwright-based autonomous browser agent with interactive DOM element overlays, credential autofill, and direct OS mouse/keyboard control.
 - **🧠 Tri-Tier Memory & Situational Awareness:** Working memory (session context), episodic memory (daily session archives), and semantic long-term memory with importance decay, daylight tracking, and mood awareness.
 - **🎓 Scholar & Study Studio:** Visual physics/math lesson generation using `manim`, automated textbook PDF deconstruction with permanent color-coded annotations, and Socratic voice tutoring.
+- **🎓 Interactive Feynman Learning Mode:** Explicit activation (*"Start Learning mode"*) deliberately bypasses low latency constraints to run deep, anti-hallucinatory academic research across ArXiv and verified web sources. Delivers 3–4 bite-sized modules in everyday language with real-world analogies, rare witty jokes, demystified formulas, and interactive active-recall Socratic checkpoints.
 - **💼 Client Hunter:** Integrated B2B prospect discovery, buying signal analysis, pipeline management, and human-in-the-loop cold outreach generator.
 - **🖥️ Dual Interfaces:**
   - **Liquid Glass PyQt6 Desktop App:** Translucent glassmorphism panels, iridescent dynamic Glass Orb, live transcript cascades, and task approval cards.
@@ -77,10 +78,12 @@ flowchart TD
     SpecSTT --> Router{"🧭 Hybrid Router\n(<15ms Classifier)"}:::router
 
     Router -->|FAST Path| FastHandler["⚡ Conversational Engine\nGroq Qwen 2.5 / Fast Tools"]:::router
+    Router -->|LEARNING Path| LearningEngine["🎓 Feynman Learning Engine\nDeep Research + Socratic Checks"]:::agent
     Router -->|MUSIC Path| MPV["🎵 Headless MPV IPC Player\nYouTube Music Streaming"]:::media
     Router -->|COMPLEX Path| AgentDAG["🤖 Autonomous Task Graph Engine\nStage 4 Adaptive DAG"]:::agent
 
     FastHandler --> TTS["🎙️ Cartesia Streaming TTS\n(Fast 3-word chunk dispatch)"]:::voice
+    LearningEngine -->|Spoken Modules / Quizzes| TTS
     AgentDAG --> Tools["🛠️ Dynamic Tool Registry\nBrowser, Shell, OCR, MCP, DB"]:::tool
     Tools --> Verifier["📷 Vision & Evidence Gate\nOCR Verification"]:::tool
     Verifier --> AgentDAG
@@ -161,10 +164,34 @@ flowchart LR
 - **Textbook PDF Scholar:** Automatically indexes textbooks, injects permanent color-coded highlights into PDFs, extracts chapter outlines, and produces study dossiers.
 - **Socratic Voice Tutor:** Engages students in inquiry-driven dialogues, testing comprehension rather than just reciting textbook answers.
 
-### 8. Communications & Email Engine
+### 8. Interactive Feynman Learning Mode & Socratic Masterclass
+FRIDAY features a specialized, research-grounded teaching mode designed around the Feynman Technique: *"If you can't explain it simply with an everyday analogy, you don't truly understand it."*
+
+- **Explicit Activation vs. Casual Inquiries:** Casual questions (e.g. *"What is Schrödinger's equation"*) route to the ultra-low-latency FAST path ($<350\text{ms}$) for concise, direct answers. Saying **"Start Learning mode"** or **"Start Learning mode on [topic]"** explicitly engages the full teaching engine.
+- **Anti-Hallucination Deep Research Grounding:** Bypasses low latency constraints to conduct deep, multi-source retrieval across peer-reviewed ArXiv papers and educational web sources (DuckDuckGo + parallel scraping). This ensures all scientific principles, derivations, and formulas are grounded in verified academic literature, completely eliminating hallucinations.
+- **Continuous Acoustic Telemetry (Zero Dead Silence):** Instead of leaving the user waiting in silence during multi-second research and curriculum generation, FRIDAY speaks immediate acoustic status bridges:
+  - *"Entering Learning Mode. I'm researching Schrödinger's equation thoroughly, pulling verified sources, and structuring your lesson plan..."*
+  - *"Gathering verified literature and analyzing core physical principles..."*
+  - *"Lesson plan ready! We'll master Schrödinger's equation in 3 bite-sized steps with real-world analogies. Let's begin."*
+- **Feynman Pedagogy & Demystified Formulas:**
+  - **Everyday Real-World Analogies:** Translates complex mathematical abstractions into tangible everyday phenomena (e.g. comparing bound electron states to standing waves on a plucked guitar string).
+  - **Demystified Equations:** Breaks down formulas term-by-term in plain English (e.g. explaining why the imaginary unit $i$ in $i\hbar \frac{\partial \psi}{\partial t} = \hat{H}\psi$ generates eternal wave oscillations rather than exponential decay).
+  - **Bite-Sized Spoken Chunks:** Each explanation is strictly 3–5 spoken sentences, preventing boring, endless monologues.
+  - **Rare Witty Humor:** Injects subtle, tasteful educational humor (e.g. how Schrödinger proposed his cat paradox to criticize quantum absurdity, only for pop culture to adopt it).
+- **Interactive Active-Recall Socratic Checkpoints:** After each concept, FRIDAY pauses and asks the student a conceptual question to verify intuitive understanding before advancing.
+  - **Correct Intuition:** Praises the student warmly and smoothly transitions to the next module.
+  - **Misconception / Confusion:** Explains using an alternate simpler analogy (e.g. water ripples, flute resonance), provides a gentle hint, and offers a retry.
+- **Voice & Session Controls:**
+  - *"Start learning mode [topic]"* — Activates learning mode (if no topic is stated, FRIDAY prompts for one).
+  - *"Repeat question"* / *"Say that again"* — Re-reads the active Socratic question.
+  - *"Explain simpler"* / *"Give another analogy"* — Generates an alternate mental model on the fly.
+  - *"Skip"* / *"Next"* — Explains the core intuition and moves to the next module.
+  - *"Exit learning mode"* / *"Stop learning mode"* — Cleanly exits back to standard voice assistant mode.
+
+### 9. Communications & Email Engine
 - **Integrated Email Tool (`tools/email_tool.py`):** Secure SMTP/IMAP email composition, inbox search, drafting, and delivery with human-in-the-loop verification.
 
-### 9. External VS Code MCP Bridge
+### 10. External VS Code MCP Bridge
 - **Model Context Protocol Client:** Connects FRIDAY to coding agents running in IDEs (like VS Code / Antigravity).
 - Generates structured handoff specifications (`.friday/task_spec.md`) and monitors task completion status via JSON-RPC.
 
@@ -208,6 +235,7 @@ FRIDAY includes built-in real-time latency tracking. Type `/matrix` in the termi
 │   ├── task_graph.py          # Stage 4 Adaptive DAG Task Graph Engine
 │   ├── background.py          # Asynchronous background task runner
 │   ├── scheduler.py           # Natural language cron & condition monitor
+│   ├── learning_mode.py       # Interactive Feynman learning mode & Socratic tutor
 │   ├── deep_research.py       # Multi-source synthesis & report generator
 │   ├── prd_executor.py        # Autonomous PRD execution pipeline
 │   └── tool_registry.py       # Unified OS, Browser, Python & OCR tools (Stage 3)

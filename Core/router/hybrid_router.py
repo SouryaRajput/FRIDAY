@@ -13,7 +13,7 @@ from .classifier import FastIntentClassifier
 
 @dataclass
 class RouteDecision:
-    mode: str                    # "FAST", "COMPLEX", "CLARIFY", "RESTRICTED"
+    mode: str                    # "FAST", "COMPLEX", "CLARIFY", "RESTRICTED", "LEARNING"
     category: str                # "conversation", "question", "lightweight_tool", "coding_project", etc.
     fast_path_action: Optional[str] = None
     task_spec: Dict[str, Any] = field(default_factory=dict)

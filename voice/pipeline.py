@@ -267,6 +267,23 @@ def handle_speech_recognized(text: str):
     state.LAST_TEXT_TIME = now
     sm.set_followup(False)
 
+    # 2b. Interactive Learning Mode Active Session Interception
+    from agents.learning_mode import learning_manager
+    if learning_manager.is_active:
+        def _learning_speak(msg: str):
+            speech_queue.put(msg)
+            print_friday_response(msg)
+            _send_to_ui("bot", msg)
+
+        if any(w in text.lower() for w in ["exit learning mode", "stop learning mode", "quit learning mode", "leave learning mode", "cancel learning mode", "exit lesson"]):
+            learning_manager.exit_session(notify_fn=_learning_speak)
+            sm.transition(AgentState.LISTENING)
+            return
+
+        learning_manager.handle_user_input(text, notify_fn=_learning_speak)
+        sm.transition(AgentState.LISTENING)
+        return
+
     # 3. Local Fast Command Plugins (<2ms)
     from plugins.plugin_manager import check_fast_command
     fast_result = check_fast_command(text)
@@ -298,6 +315,35 @@ def handle_speech_recognized(text: str):
     from Core.router.hybrid_router import router as hybrid_router
     route_decision = hybrid_router.route(text, context=conv_context)
     tracker.mark_checkpoint("Hybrid Router (<15ms)")
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # TIER: LEARNING MODE (Feynman Masterclass with Deep Grounding)
+    # ─────────────────────────────────────────────────────────────────────────
+    if route_decision.mode == "LEARNING" or route_decision.category == "learning_mode":
+        from agents.learning_mode import learning_manager
+        action = route_decision.task_spec.get("action", "start")
+
+        def _learning_speak(msg: str):
+            speech_queue.put(msg)
+            print_friday_response(msg)
+            _send_to_ui("bot", msg)
+
+        if action == "exit":
+            learning_manager.exit_session(notify_fn=_learning_speak)
+            sm.transition(AgentState.LISTENING)
+            return
+
+        topic = route_decision.task_spec.get("topic", "").strip()
+
+        threading.Thread(
+            target=learning_manager.start_session,
+            args=(topic,),
+            kwargs={"notify_fn": _learning_speak},
+            daemon=True,
+            name="learning-session-starter"
+        ).start()
+        sm.transition(AgentState.LISTENING)
+        return
 
     # ─────────────────────────────────────────────────────────────────────────
     # TIER 1: FAST PATH (<300ms) — Status Queries, Web Search, Tools, Conversational

@@ -189,6 +189,18 @@ class FastIntentClassifier:
         (r'^(?:resume|continue)\s+(?:the\s+)?task(?:\s+(\w+))?$', 'resume_task'),
     ]
 
+    # Explicit Learning Mode indicators
+    LEARNING_MODE_INDICATORS = [
+        r'\b(?:start|enter|activate|turn on|switch to|begin|enable)\s+(?:the\s+)?learning\s+mode(?:\s+(?:on|about|for|to teach me|regarding)\s+(.+))?$',
+        r'^learning\s+mode(?:\s+(?:on|about|for)\s+(.+))?$',
+        r'\bteach me\s+(.+?)\s+(?:to mastery|in learning mode|from scratch using learning mode)\b'
+    ]
+
+    LEARNING_MODE_EXIT_INDICATORS = [
+        r'\b(?:exit|stop|quit|leave|cancel)\s+learning\s+mode\b',
+        r'^(?:exit|stop|quit)\s+lesson\b'
+    ]
+
     # Lightweight single-action indicators
     LIGHTWEIGHT_ACTIONS = [
         (r'^(open|launch)\s+([a-zA-Z0-9_\-\. ]+)$', 'open_app'),
@@ -350,6 +362,36 @@ class FastIntentClassifier:
                             "confidence": 0.95,
                             "duration_ms": (time.perf_counter() - t0) * 1000
                         }
+
+        # 0b. Check for Explicit Learning Mode Activation & Exit Controls
+        for exit_pat in self.LEARNING_MODE_EXIT_INDICATORS:
+            if re.search(exit_pat, lower):
+                return {
+                    "mode": "FAST",
+                    "category": "learning_mode",
+                    "fast_path_action": "exit_learning_mode",
+                    "task_spec": {"action": "exit", "query": clean},
+                    "confidence": 0.99,
+                    "duration_ms": (time.perf_counter() - t0) * 1000
+                }
+
+        for start_pat in self.LEARNING_MODE_INDICATORS:
+            m = re.search(start_pat, lower)
+            if m:
+                topic = m.group(1).strip() if m.lastindex and m.group(1) else ""
+                topic = topic.rstrip("?.!")
+                return {
+                    "mode": "LEARNING",
+                    "category": "learning_mode",
+                    "fast_path_action": "start_learning_mode",
+                    "task_spec": {
+                        "action": "start",
+                        "topic": topic,
+                        "raw_query": clean
+                    },
+                    "confidence": 0.99,
+                    "duration_ms": (time.perf_counter() - t0) * 1000
+                }
 
         # 1. Check for Complex Engineering / Multi-step Tasks
         for pattern in self.COMPLEX_INDICATORS:
