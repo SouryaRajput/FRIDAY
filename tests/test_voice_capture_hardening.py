@@ -57,8 +57,13 @@ class VoiceCaptureHardeningTests(unittest.TestCase):
     def test_wake_word_cleaning_variants(self):
         """Wake word is cleanly stripped across all prefix and punctuation variations."""
         import re
-        target_wake_words = ["jarvis"]
+        target_wake_words = ["friday", "jarvis"]
         test_cases = [
+            ("Friday, what is a black hole?", "what is a black hole?"),
+            ("Hey Friday, open VS Code", "open VS Code"),
+            ("Hey, Friday. What is the weather?", "What is the weather?"),
+            ("Ok Friday, run the tests", "run the tests"),
+            ("[noise] Hey Friday, tell me a joke", "tell me a joke"),
             ("Jarvis, what is a black hole?", "what is a black hole?"),
             ("Hey Jarvis, open VS Code", "open VS Code"),
             ("Hey, Jarvis. What is the weather?", "What is the weather?"),

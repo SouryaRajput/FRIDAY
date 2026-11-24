@@ -292,7 +292,7 @@ class PRDExecutor:
         total_count = len(units)
 
         lines = [
-            f"# ORION Execution Completion Report: {task_id}",
+            f"# FRIDAY Execution Completion Report: {task_id}",
             f"",
             f"- **Final Status:** {status}",
             f"- **Verified Units:** {verified_count}/{total_count}",

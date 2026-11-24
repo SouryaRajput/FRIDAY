@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import asyncio
 import os
+import sys
 import time
 import queue
 import threading
@@ -21,6 +22,21 @@ load_dotenv()
 
 TTS_ENGINE = os.getenv("TTS_ENGINE", "kokoro").strip().lower()
 print(f"🔊 TTS Engine: {TTS_ENGINE.upper()}")
+
+# Suppress noisy ALSA C-level error handler spam on Linux
+if sys.platform.startswith("linux"):
+    try:
+        from ctypes import CFUNCTYPE, c_char_p, c_int, cdll
+        _c_error_handler = CFUNCTYPE(None, c_char_p, c_int, c_char_p, c_int, c_char_p)(lambda *args: None)
+        for _lib in ("libasound.so.2", "libasound.so"):
+            try:
+                _asound = cdll.LoadLibrary(_lib)
+                _asound.snd_lib_error_set_handler(_c_error_handler)
+                break
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 import pyaudio
 global_pa = pyaudio.PyAudio()
@@ -152,6 +168,12 @@ def audio_player():
                     if sm.interrupt_flag:
                         with audio_queue.mutex:
                             audio_queue.queue.clear()
+                        try:
+                            if raw_stream is not None:
+                                raw_stream.stop_stream()
+                                raw_stream.start_stream()
+                        except Exception:
+                            pass
                         break
                     
                     chunk = byte_stream.get()
@@ -590,8 +612,30 @@ def _run_cartesia_tts(text, byte_stream, cache_file):
 
 
 # ============================================================
-# MAIN TTS FUNCTION (NON-BLOCKING)
+# MAIN TTS FUNCTION & EMERGENCY STOP
 # ============================================================
+
+def stop_speaking():
+    """Immediately halts any active speech synthesis and audio playback."""
+    sm.trigger_interrupt()
+    state.CURRENT_STREAM_ID += 1
+    state.AUDIO_IS_PLAYING = False
+    state.SPEAKING = False
+    state.MIC_MUTED = False
+    state.INTERRUPT_LISTENING = False
+
+    try:
+        from voice.pipeline import speech_queue
+        with speech_queue.mutex:
+            speech_queue.queue.clear()
+    except Exception:
+        pass
+
+    with audio_queue.mutex:
+        audio_queue.queue.clear()
+
+    _close_cartesia_streams()
+
 
 def speak_audio(text, pause_ms=0):
 

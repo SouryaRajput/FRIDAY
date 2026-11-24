@@ -40,17 +40,20 @@ def delay_and_sum(channel1: np.ndarray, channel2: np.ndarray, sample_rate: int) 
     # Calculate shift in samples
     shift_samples = int(np.round(tau * sample_rate))
 
+    c1 = channel1.astype(np.float32)
+    c2 = channel2.astype(np.float32)
+
     # Align channel 2 to channel 1
     if shift_samples > 0:
-        ch2_aligned = np.pad(channel2, (shift_samples, 0), mode='constant')[:len(channel2)]
-        ch1_aligned = channel1
+        ch2_aligned = np.pad(c2, (shift_samples, 0), mode='constant')[:len(c2)]
+        ch1_aligned = c1
     elif shift_samples < 0:
-        ch2_aligned = channel2
-        ch1_aligned = np.pad(channel1, (-shift_samples, 0), mode='constant')[:len(channel1)]
+        ch2_aligned = c2
+        ch1_aligned = np.pad(c1, (-shift_samples, 0), mode='constant')[:len(c1)]
     else:
-        ch1_aligned = channel1
-        ch2_aligned = channel2
+        ch1_aligned = c1
+        ch2_aligned = c2
 
-    # Delay-and-Sum: Add signals and average
+    # Delay-and-Sum: Add signals and average in float32 to prevent int16 overflow
     beamformed = (ch1_aligned + ch2_aligned) / 2.0
-    return beamformed
+    return np.clip(beamformed, -32768, 32767).astype(np.int16)

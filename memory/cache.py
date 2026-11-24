@@ -31,8 +31,8 @@ def get_model():
             print("[CACHE] Loading semantic cache model (all-MiniLM-L6-v2)...")
             _model = SentenceTransformer('all-MiniLM-L6-v2')
             print("[CACHE] Semantic cache model loaded and ready.")
-        except Exception as e:
-            print(f"[CACHE] Semantic cache disabled: {e}")
+        except Exception:
+            print("[CACHE] Exact match cache active (neural embeddings disabled).")
             _model = False
             return None
     return _model

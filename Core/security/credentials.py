@@ -69,16 +69,16 @@ def get_user_credentials() -> Dict[str, any]:
     Returns:
         dict: {"email": str, "passwords": list[str]}
     """
-    email = get_secret("ORION_USER_EMAIL", default="")
+    email = get_secret("FRIDAY_USER_EMAIL", default="") or get_secret("ORION_USER_EMAIL", default="")
     
-    # Support multiple passwords via comma-separated ORION_USER_PASSWORDS or single ORION_USER_PASSWORD
-    passwords_str = get_secret("ORION_USER_PASSWORDS", default="")
+    # Support multiple passwords via comma-separated FRIDAY_USER_PASSWORDS / ORION_USER_PASSWORDS or single password
+    passwords_str = get_secret("FRIDAY_USER_PASSWORDS", default="") or get_secret("ORION_USER_PASSWORDS", default="")
     passwords: List[str] = []
     
     if passwords_str:
         passwords.extend([p.strip() for p in passwords_str.split(",") if p.strip()])
         
-    single_password = get_secret("ORION_USER_PASSWORD", default="")
+    single_password = get_secret("FRIDAY_USER_PASSWORD", default="") or get_secret("ORION_USER_PASSWORD", default="")
     if single_password and single_password not in passwords:
         passwords.append(single_password)
 

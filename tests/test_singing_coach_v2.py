@@ -26,6 +26,9 @@ try:
 except ImportError:
     _SINGING_COACH_AVAILABLE = False
 
+import pytest
+pytestmark = pytest.mark.skipif(not _SINGING_COACH_AVAILABLE, reason="singing_coach package is not installed")
+
 
 def _perfect_track(exercise):
     times = np.arange(0, exercise.duration, 0.05)

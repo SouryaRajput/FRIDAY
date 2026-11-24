@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -c ' *)",
+      "Bash(sed -n '1,80p' Core/ai.py)",
+      "Bash(sed -n '1,60p' Core/web_searcher.py)",
+      "Bash(rm -f /tmp/ch*.txt)",
+      "Bash(rm -f memory/client_hunter.db)",
+      "Bash(python3 -m py_compile client_hunter/analysis/models.py client_hunter/analysis/project_agent.py client_hunter/analysis/pain_engine.py client_hunter/discovery/models.py client_hunter/discovery/engine.py client_hunter/scoring/scorer.py client_hunter/scoring/deal_value.py client_hunter/scoring/__init__.py client_hunter/dossier/builder.py client_hunter/orchestrator.py client_hunter/launch.py)",
+      "Bash(QT_QPA_PLATFORM=offscreen python3 -c ' *)",
+      "Bash(python3 -m py_compile voice/pipeline.py client_hunter/launch.py client_hunter/__init__.py)",
+      "Bash(python3 _ch_ui_render_test.py)",
+      "Bash(mount)",
+      "Bash(/usr/local/bin/python3 -c ' *)",
+      "Bash(/usr/local/bin/python3 -m pytest singing_coach/tests/ -q)"
+    ]
+  }
+}

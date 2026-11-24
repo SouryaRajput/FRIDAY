@@ -11,7 +11,7 @@ SAMPLE_RATE = 16000
 # Context prompt to bias Whisper vocabulary towards voice commands,
 # suppress phonetic drift, and eliminate background noise hallucinations.
 DEFAULT_WHISPER_PROMPT = (
-    "ORION desktop assistant. Wake words: Jarvis, Hey Jarvis. "
+    "FRIDAY desktop assistant. Wake words: Friday, Hey Friday. "
     "Commands: Open Chrome, Netflix, VS Code, Terminal, Spotify, Safari. "
     "First open, Launch, Search, Play, Check, Run, Inspect, Audit, What is, How to. "
     "Python, React, Tailwind, Git, API."
@@ -35,9 +35,10 @@ def transcribe_audio(audio, prompt: str = None):
         
         active_prompt = prompt or DEFAULT_WHISPER_PROMPT
             
+        model_name = os.getenv("GROQ_STT_MODEL", "whisper-large-v3-turbo")
         transcription = client.audio.transcriptions.create(
             file=("audio.wav", wav_io),
-            model="whisper-large-v3",
+            model=model_name,
             response_format="text",
             language="en",
             prompt=active_prompt,

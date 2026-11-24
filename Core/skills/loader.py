@@ -69,7 +69,9 @@ class SkillLoader:
                 parameters=manifest.inputs,
                 function=runner,
                 is_safe=(manifest.tier < 2),
-                category="skill"
+                category="skill",
+                tier=2,
+                risk_tier="safe" if manifest.tier < 2 else "notify"
             )
             ToolRegistry.register(tool)
             registered.append(manifest.name)

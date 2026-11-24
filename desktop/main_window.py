@@ -254,7 +254,7 @@ class TranscriptView(QTextEdit):
     def add_bot_message(self, text: str):
         self.append(
             f'<p style="margin:12px 0; font-size:14px;">'
-            f'<span style="color:#7C3AED; font-weight:700;">ORION</span> '
+            f'<span style="color:#7C3AED; font-weight:700;">FRIDAY</span> '
             f'<span style="color:rgba(140,120,170,0.45); font-size:10px;">{time.strftime("%H:%M")}</span>'
             f'<br/><span style="color:#4C3570;">{text}</span></p>'
         )
@@ -305,8 +305,8 @@ class TranscriptView(QTextEdit):
 # Main Window
 # ═══════════════════════════════════════════════
 
-class OrionMainWindow(QMainWindow):
-    """Premium ORION Desktop — soft pastel living atmosphere with glass panels."""
+class FridayMainWindow(QMainWindow):
+    """Premium FRIDAY Desktop — soft pastel living atmosphere with glass panels."""
 
     _state_signal = pyqtSignal(str)
     _transcript_signal = pyqtSignal(str, str)
@@ -324,7 +324,10 @@ class OrionMainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("ORION")
+        self.setWindowTitle("FRIDAY")
+
+
+OrionMainWindow = FridayMainWindow  # Backward compatibility alias
         self.setMinimumSize(960, 640)
         self.resize(1140, 740)
 

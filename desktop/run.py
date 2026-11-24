@@ -19,13 +19,13 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QFont
 from PyQt6.QtCore import Qt
 
-from desktop.main_window import OrionMainWindow
+from desktop.main_window import FridayMainWindow, OrionMainWindow
 
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("ORION")
-    app.setOrganizationName("ORION")
+    app.setApplicationName("FRIDAY")
+    app.setOrganizationName("FRIDAY")
 
     # Global font
     font = QFont("Inter", 13)
@@ -45,7 +45,7 @@ def main():
         }
     """)
 
-    window = OrionMainWindow()
+    window = FridayMainWindow()
     window.show()
 
     sys.exit(app.exec())

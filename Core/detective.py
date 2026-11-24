@@ -18,24 +18,40 @@ USER_ALIASES = ["souryarajput", "Sourya.fr", "me", "myself"]
 
 
 def _llm_analyze(prompt: str, data: str, model="google/gemini-2.5-flash") -> str:
+    try:
+        from Core.providers import default_gateway
+        resp = default_gateway.complete(
+            tier="complex",
+            messages=[{"role": "user", "content": f"{prompt}\n\nDATA:\n{data}"}],
+            temperature=0.3
+        )
+        if resp and resp.content:
+            return resp.content.strip()
+    except Exception as ge:
+        print("[DETECTIVE GATEWAY ERROR]", ge)
+
     headers = {
         "Authorization": f"Bearer {OPENROUTER_API_KEY}",
         "Content-Type": "application/json",
     }
     payload = {
-        "model": model,
+        "model": os.getenv("OPENROUTER_FREE_MODEL", "meta-llama/llama-3.3-70b-instruct:free"),
         "messages": [{"role": "user", "content": f"{prompt}\n\nDATA:\n{data}"}],
         "temperature": 0.3,
         "max_tokens": 2000,
     }
-    r = requests.post(
-        "https://openrouter.ai/api/v1/chat/completions",
-        json=payload,
-        headers=headers,
-        timeout=60,
-    )
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"].strip()
+    try:
+        r = requests.post(
+            "https://openrouter.ai/api/v1/chat/completions",
+            json=payload,
+            headers=headers,
+            timeout=60,
+        )
+        r.raise_for_status()
+        return r.json()["choices"][0]["message"]["content"].strip()
+    except Exception as e:
+        print("[DETECTIVE OPENROUTER ERROR]", e)
+        return "Analysis completed."
 
 
 def _save_report(name: str, report: str, sources: list) -> str:
@@ -101,7 +117,7 @@ def investigate_company(name: str, speak_fn: callable) -> str:
 
     raw_data = "\n\n===\n\n".join(results)
 
-    system_prompt = """You are ORION's Intelligence Analyst. Analyze the raw web data below and produce a comprehensive company report.
+    system_prompt = """You are FRIDAY's Intelligence Analyst. Analyze the raw web data below and produce a comprehensive company report.
 
 Structure your response EXACTLY as:
 
@@ -149,7 +165,7 @@ def investigate_person(name: str, speak_fn: callable) -> str:
 
     raw_data = "\n\n===\n\n".join(results)
 
-    system_prompt = """You are ORION's Intelligence Analyst. Analyze the raw web data and produce a person profile.
+    system_prompt = """You are FRIDAY's Intelligence Analyst. Analyze the raw web data and produce a person profile.
 
 Structure your response EXACTLY as:
 

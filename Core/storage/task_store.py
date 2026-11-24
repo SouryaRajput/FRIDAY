@@ -97,7 +97,7 @@ class TaskStore:
         with self._lock:
             conn = self._get_connection()
             rows = conn.execute(
-                "SELECT * FROM tasks WHERE status IN ('pending', 'running', 'paused') ORDER BY updated_at DESC"
+                "SELECT * FROM tasks WHERE status IN ('pending', 'running', 'paused', 'waiting_approval') ORDER BY created_at ASC"
             ).fetchall()
             return [dict(r) for r in rows]
 

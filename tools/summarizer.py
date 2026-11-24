@@ -17,12 +17,13 @@ def summarize_conversation(messages):
         text += f"{role}: {content}\n"
 
     prompt = f"""
-Summarize the following conversation briefly so an assistant can remember the important context.
+Summarize the following conversation so an assistant maintains complete context and continuity across turns.
+CRITICAL REQUIREMENT: Explicitly capture and preserve all user design decisions, hardware specifications, constraints (e.g. 'prototype has NO camera', 'audio-only', 'ESP32 chip', 'cloud API calls', 'cellular SIM module', 'battery/thermal constraints'), and current project goals.
 You MUST output a valid JSON object matching this exact schema:
 {{
   "topic_tags": ["list", "of", "topics", "discussed"],
-  "important_facts": ["fact 1", "fact 2"],
-  "summary": "The assistant helped the user with..."
+  "important_facts": ["crucial user constraints, hardware specs, and decisions made"],
+  "summary": "Concise summary preserving all active constraints, decisions, and goals"
 }}
 
 Conversation:

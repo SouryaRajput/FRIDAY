@@ -127,7 +127,7 @@ def execute_deep_research(goal: str, speak_fn=None) -> str:
     if not api_key:
         return "I couldn't complete the deep research because the OpenRouter API key is missing."
         
-    system_prompt = """You are ORION's Deep Research Engine. 
+    system_prompt = """You are FRIDAY's Deep Research Engine. 
 You have been provided with scraped text from dozens of sources about a specific topic.
 
 YOUR TASK is to synthesize this information into a highly detailed, comprehensive research report.
@@ -139,7 +139,7 @@ CRITICAL RULES:
 - There is NO length limit. Go as deep as the topic warrants. Be extremely thorough.
 - At the VERY END of your report, you MUST add a block exactly like this:
 [SPEECH_SUMMARY]
-A highly conversational, engaging 150-word spoken summary of your findings. This is what ORION will speak out loud to the user. Speak conversationally! Use filler words ("So...", "Well...", "Interestingly,"), em-dashes, and pauses.
+A highly conversational, engaging 150-word spoken summary of your findings. This is what FRIDAY will speak out loud to the user. Speak conversationally! Use filler words ("So...", "Well...", "Interestingly,"), em-dashes, and pauses.
 [/SPEECH_SUMMARY]
 """
 

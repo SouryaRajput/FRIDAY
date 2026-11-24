@@ -26,10 +26,18 @@ class TaskNode:
     tool: str
     tool_input: dict = field(default_factory=dict)
     depends_on: list = field(default_factory=list)
-    status: str = "pending"  # pending | running | done | failed
+    status: str = "pending"  # pending | running | done | failed | skipped
     output: Any = None
     error: Optional[str] = None
     expect: Optional[str] = None
+
+    @property
+    def title(self) -> str:
+        return self.description
+
+    @property
+    def dependencies(self) -> list:
+        return self.depends_on
 
 
 def check_action_stagnation(action_history: list, threshold: int = 3) -> bool:
@@ -78,6 +86,7 @@ class TaskGraph:
                 self.output_registry[n.id] = n.output
         self._lock = threading.Lock()
         self.cancelled = False
+        self.paused = False
         # Self-healing: how many times we may splice in repair steps, and which
         # failed nodes we've already tried to repair (so we never loop forever).
         self.ask_fn = ask_fn
@@ -255,7 +264,7 @@ class TaskGraph:
 
         try:
             resolved_input = self._resolve_refs(node.tool_input)
-            result = ToolRegistry.execute(node.tool, **resolved_input)
+            result = ToolRegistry.execute(node.tool, allow_unsafe=True, **resolved_input)
             if isinstance(result, str) and result.startswith("Error"):
                 raise RuntimeError(result)
 
@@ -421,11 +430,15 @@ class TaskGraph:
             if not nid or nid in self.nodes:
                 continue
             try:
+                incoming_deps = [d for d in nd.get("depends_on", []) if d in self.nodes or d in {x.get('id') for x in raw_nodes}]
+                if strategy == "replace" and node.id in incoming_deps:
+                    # A replacement node cannot depend on the failed node it replaces (avoids skipped deadlock)
+                    incoming_deps = [d for d in incoming_deps if d != node.id] + [d for d in node.depends_on if d != node.id]
                 new = TaskNode(
                     id=nid, description=nd.get("description", ""),
                     tool=nd.get("tool", "llm_analyze"),
                     tool_input=nd.get("tool_input", {}),
-                    depends_on=[d for d in nd.get("depends_on", []) if d in self.nodes or d in {x.get('id') for x in raw_nodes}],
+                    depends_on=list(set(incoming_deps)),
                     expect=nd.get("expect")
                 )
                 self.add_node(new)
@@ -437,6 +450,7 @@ class TaskGraph:
             return False
 
         if strategy == "replace":
+            node.status = "skipped"
             # Dependents now wait on the replacement chain instead of the dead node.
             self._repoint_dependents(node.id, new_nodes[-1].id)
         else:  # "insert": retry the original work after the new prerequisite steps
@@ -460,7 +474,7 @@ class TaskGraph:
             response = default_gateway.complete(
                 tier="complex",
                 messages=[
-                    {"role": "system", "content": get_repair_prompt(ToolRegistry.get_tool_descriptions())},
+                    {"role": "system", "content": get_repair_prompt(ToolRegistry.get_tool_descriptions(task_goal=node.title))},
                     {"role": "user", "content": user}
                 ],
                 temperature=0.3
@@ -486,6 +500,11 @@ class TaskGraph:
         with ThreadPoolExecutor(max_workers=max(1, min(max_workers, 4))) as pool:
             iteration = 0
             while not self._all_done() and not self.cancelled:
+                while self.paused and not self.cancelled:
+                    time.sleep(0.5)
+                if self.cancelled:
+                    break
+
                 ready = self.get_ready_nodes()
 
                 if not ready:
@@ -564,37 +583,23 @@ def decompose_goal(goal: str, ask_fn=None) -> Optional[TaskGraph]:
     Use the LLM to decompose a complex goal into a TaskGraph DAG.
     Returns None if decomposition fails.
     """
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    if not api_key:
-        print("[GRAPH] No OPENROUTER_API_KEY.")
-        return None
-
     from agents.tool_registry import ToolRegistry
     from agents.prompts import get_decompose_prompt
+    from Core.providers import default_gateway
 
-    tool_descriptions = ToolRegistry.get_tool_descriptions()
+    tool_descriptions = ToolRegistry.get_tool_descriptions(task_goal=goal)
     system_prompt = get_decompose_prompt(tool_descriptions)
 
     try:
-        response = requests.post(
-            "https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json"
-            },
-            json={
-                "model": "google/gemini-2.5-flash",
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": f"Goal: {goal}"}
-                ],
-                "temperature": 0.2,
-                "max_tokens": 2000,
-            },
-            timeout=20
+        response = default_gateway.complete(
+            tier="complex",
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": f"Goal: {goal}"}
+            ],
+            temperature=0.2
         )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"].strip()
+        content = response.content.strip()
 
         # Parse JSON
         content = re.sub(r'```json\s*', '', content)
@@ -628,7 +633,7 @@ def decompose_goal(goal: str, ask_fn=None) -> Optional[TaskGraph]:
         return None
 
 
-def execute_goal_as_graph(goal: str, speak_fn=None, ask_fn=None) -> str:
+def execute_goal_as_graph(goal: str, speak_fn=None, ask_fn=None, on_graph_created=None) -> str:
     """
     High-level function: decompose a goal into a task graph and execute it.
     Falls back to the AgentLoop if decomposition fails.
@@ -640,7 +645,12 @@ def execute_goal_as_graph(goal: str, speak_fn=None, ask_fn=None) -> str:
         # Fallback to sequential agent loop (also self-healing + escalating).
         from agents.autonomous import AgentLoop
         agent = AgentLoop(goal=goal, speak_fn=speak_fn, ask_fn=ask_fn)
+        if on_graph_created:
+            on_graph_created(agent)
         return agent.run()
+
+    if on_graph_created:
+        on_graph_created(graph)
 
     # Execute the graph
     def _progress(done, total):

@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 load_dotenv()
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 
-app = FastAPI(title="ORION API")
+app = FastAPI(title="FRIDAY API")
 
 # Serve static files (HTML, CSS, JS)
 app.mount("/static", StaticFiles(directory="web/static"), name="static")

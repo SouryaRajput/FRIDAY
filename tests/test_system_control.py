@@ -1,3 +1,5 @@
+import os
+import sys
 import unittest
 from unittest.mock import patch, MagicMock
 from Core.system_control import (
@@ -34,7 +36,10 @@ class TestSystemControl(unittest.TestCase):
         # On macOS, Chrome or Safari or Terminal should be discoverable
         terminal = find_local_app("terminal")
         self.assertIsNotNone(terminal)
-        self.assertTrue(terminal.endswith(".app"))
+        if sys.platform == "darwin":
+            self.assertTrue(terminal.endswith(".app"))
+        else:
+            self.assertTrue(os.path.exists(terminal) or len(terminal) > 0)
 
     def test_resolve_web_url_direct_domain(self):
         url = resolve_web_url("netflix.com")

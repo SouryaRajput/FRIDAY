@@ -21,7 +21,9 @@ class SystemControlPlugin(FastCommandPlugin):
         # SLEEP
         if text in ["sleep", "go to sleep", "pause"]:
             from Core.state import sleep
+            from Core.config import config
             sleep()
-            return {"action": "sleep", "reply": "Sleeping... (Say 'orion' to wake me up)"}
+            assistant_name = getattr(config.system, "name", "FRIDAY").capitalize()
+            return {"action": "sleep", "reply": f"Sleeping... (Say '{assistant_name}' to wake me up)"}
 
         return None

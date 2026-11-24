@@ -66,7 +66,7 @@ class SpeakerVerification:
             
         except Exception as e:
             print(f"[Voice] ⚠️ Speaker Verification unavailable: {e}")
-            print("[Voice] ⚠️ ORION will continue WITHOUT speaker lock. All voices will be accepted.")
+            print("[Voice] ⚠️ FRIDAY will continue WITHOUT speaker lock. All voices will be accepted.")
             self._load_failed = True
             self._loading = False
             return False

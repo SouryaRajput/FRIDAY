@@ -7,7 +7,7 @@ from typing import Dict, Any
 class PythonInterpreter:
     """
     Executes dynamically generated Python code in an isolated subprocess.
-    Allows ORION to solve complex mathematical, data processing, or file manipulation tasks
+    Allows FRIDAY to solve complex mathematical, data processing, or file manipulation tasks
     without requiring pre-coded tools.
     """
     def __init__(self, workspace_dir: str = "."):

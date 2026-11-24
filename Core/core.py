@@ -164,35 +164,7 @@ def delegate(text: str, stream=False, is_urgent=False, mood="neutral"):
         return ai_reply_stream(text, is_urgent=is_urgent, mood=mood)
 
     # -------------------
-    # 10. PLANNING
-    # -------------------
-
-    plan = create_plan(text)
-
-    if plan.get("type") == "plan":
-
-        steps = plan.get("steps", [])
-
-        if steps:
-            start_task(text, steps)
-            return execute_plan(steps)
-
-    # -------------------
-    # 11. CONTINUE TASK
-    # -------------------
-
-    task = get_current_task()
-
-    if text in ["continue", "resume", "next"]:
-
-        if task:
-            steps = task["steps"][task["current_step"]:]
-            return execute_plan(steps)
-
-        return "There is no active task to continue"
-
-    # -------------------
-    # 12. AI THINKING
+    # 10. AI THINKING (FAST DIRECT)
     # -------------------
 
     result = ai_think_and_reply(text)

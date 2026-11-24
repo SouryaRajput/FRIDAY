@@ -1,4 +1,4 @@
--- ORION V3 Task Storage Schema
+-- FRIDAY V3 Task Storage Schema
 -- SQLite WAL mode with event sourcing and multi-modal evidence tracking
 
 PRAGMA journal_mode = WAL;

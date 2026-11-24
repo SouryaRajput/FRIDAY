@@ -1,0 +1,32 @@
+[
+  {
+    "role": "user",
+    "content": "can i use oil instead?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Yeah, absolutely.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "muscle building.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "So, you want to get big?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "watch, pledge, and follow.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I can't actually watch or follow you, but I\u2019m all ears!",
+    "topic": "general"
+  }
+]

@@ -2,18 +2,38 @@ import os
 import re
 import sys
 import time
-import pyautogui
+import shutil
+
+# Ensure ~/.Xauthority exists with a valid entry so Xlib does not print warnings on Linux/Wayland
+_xauth_path = os.path.expanduser("~/.Xauthority")
+if not os.path.exists(_xauth_path) or os.path.getsize(_xauth_path) == 0:
+    try:
+        import struct
+        _dummy = struct.pack('>H', 256) + struct.pack('>H', 0) + struct.pack('>H', 1) + b'0' + struct.pack('>H', 18) + b'MIT-MAGIC-COOKIE-1' + struct.pack('>H', 16) + b'\x00'*16
+        with open(_xauth_path, "wb") as _f:
+            _f.write(_dummy)
+    except Exception:
+        pass
+
+try:
+    import pyautogui
+except Exception:
+    pyautogui = None
 import numpy as np
 from typing import List, Dict, Any, Optional
 
 try:
     import pytesseract
-    pytesseract.pytesseract.tesseract_cmd = "/opt/local/bin/tesseract"
+    _tess = shutil.which("tesseract") or ("/usr/bin/tesseract" if os.path.exists("/usr/bin/tesseract") else "/opt/local/bin/tesseract")
+    pytesseract.pytesseract.tesseract_cmd = _tess
 except Exception:
     pass
 
 
 def type_text(text: str) -> bool:
+    if not pyautogui:
+        print("[ACTION ERROR] GUI automation unavailable (pyautogui not loaded).")
+        return False
     try:
         pyautogui.write(text, interval=0.05)
         return True
@@ -23,6 +43,9 @@ def type_text(text: str) -> bool:
 
 
 def press_key(key: str) -> bool:
+    if not pyautogui:
+        print("[ACTION ERROR] GUI automation unavailable (pyautogui not loaded).")
+        return False
     try:
         pyautogui.press(key)
         return True
@@ -40,7 +63,7 @@ def _extract_elements_apple_vision(image_path: str) -> List[Dict[str, Any]]:
     from Vision import VNRecognizeTextRequest, VNImageRequestHandler
 
     input_url = NSURL.fileURLWithPath_(image_path)
-    screen_w, screen_h = pyautogui.size()
+    screen_w, screen_h = pyautogui.size() if pyautogui else (1920, 1080)
     elements = []
 
     def handler(request, error):
@@ -74,32 +97,48 @@ def _extract_elements_apple_vision(image_path: str) -> List[Dict[str, Any]]:
 
 def _extract_elements_tesseract(image_path: str) -> List[Dict[str, Any]]:
     """
-    Fallback Tesseract OCR for non-macOS platforms.
+    Fallback Tesseract OCR for non-macOS platforms with intelligent downscaling.
     """
     from PIL import Image
     import pytesseract
 
     img = Image.open(image_path)
-    data = pytesseract.image_to_data(img, output_type=pytesseract.Output.DICT)
-    screen_w, screen_h = pyautogui.size()
-    scale = 2 if img.width > screen_w * 1.5 else 1
+    orig_w, orig_h = img.width, img.height
+    max_w = 1280
+    if orig_w > max_w:
+        scale_ratio = max_w / orig_w
+        proc_img = img.resize((max_w, int(orig_h * scale_ratio)), Image.Resampling.BILINEAR)
+    else:
+        scale_ratio = 1.0
+        proc_img = img
+
+    if proc_img.mode != 'L':
+        proc_img = proc_img.convert('L')
+
+    try:
+        data = pytesseract.image_to_data(proc_img, output_type=pytesseract.Output.DICT, config="--psm 11", timeout=10)
+    except Exception as e:
+        print(f"[OCR WARNING] Tesseract failed or timed out: {e}")
+        return []
+
+    screen_w, screen_h = pyautogui.size() if pyautogui else (orig_w, orig_h)
     elements = []
 
     for i in range(len(data.get("text", []))):
         txt = data["text"][i].strip()
         if not txt:
             continue
-        x = data["left"][i]
-        y = data["top"][i]
-        w = data["width"][i]
-        h = data["height"][i]
-        cx = (x + w // 2) / scale
-        cy = (y + h // 2) / scale
+        x = data["left"][i] / scale_ratio
+        y = data["top"][i] / scale_ratio
+        w = data["width"][i] / scale_ratio
+        h = data["height"][i] / scale_ratio
+        cx = x + w / 2.0
+        cy = y + h / 2.0
         elements.append({
             "text": txt,
             "confidence": float(data.get("conf", [100])[i]) / 100.0,
             "center": (round(cx), round(cy)),
-            "bbox": (x / img.width, y / img.height, w / img.width, h / img.height)
+            "bbox": (x / orig_w, y / orig_h, w / orig_w, h / orig_h)
         })
     return elements
 
@@ -152,6 +191,23 @@ def find_best_element(
         e_norm = re.sub(r'[^a-z0-9]', '', e_clean)
         if target_clean in e_clean or (len(target_norm) >= 3 and target_norm in e_norm):
             return e
+
+    COMMON_UI_SYNONYMS = {
+        "login": {"sign in", "log in", "signin", "authenticate"},
+        "log in": {"sign in", "signin", "login", "authenticate"},
+        "sign in": {"login", "log in", "signin", "authenticate"},
+        "signup": {"register", "sign up", "join", "get started", "create account"},
+        "sign up": {"register", "signup", "join", "get started", "create account"},
+        "register": {"sign up", "signup", "create account"},
+        "logout": {"sign out", "log out", "signout"},
+        "submit": {"send", "confirm", "proceed", "save", "apply"},
+        "search": {"find", "lookup", "explore"},
+    }
+    if target_clean in COMMON_UI_SYNONYMS:
+        for e in elements:
+            e_clean = e["text"].strip().lower()
+            if e_clean in COMMON_UI_SYNONYMS[target_clean]:
+                return e
 
     # ─── TIER 2: Fast Semantic Embedding Similarity (<5ms) ───
     try:
@@ -230,6 +286,9 @@ def click_text(target_text: str, image_path: str, context: Optional[str] = None)
     Locates target_text on screen using fast hardware OCR and multi-tier dynamic matching,
     then clicks its exact screen coordinates.
     """
+    if not pyautogui:
+        print("[ACTION ERROR] GUI automation unavailable (pyautogui not loaded).")
+        return False
     try:
         elements = extract_text_elements(image_path)
         if not elements:

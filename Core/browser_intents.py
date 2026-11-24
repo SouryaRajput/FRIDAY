@@ -18,7 +18,47 @@ def handle_browser_command(text: str):
             return f"Searching Google for {query}"
 
     # -----------------------
-    # 2. YOUTUBE SEARCH & PLAYBACK
+    # 2. YOUTUBE MUSIC & PLAYBACK
+    # -----------------------
+    ytm_play = re.search(r'^(?:play\s+(.+)\s+on\s+(?:youtube\s+music|yt\s+music)|play\s+my\s+liked\s+songs(?:\s+on\s+youtube\s+music)?|play\s+music\s+by\s+(.+))$', lower)
+    if ytm_play:
+        query = next((g for g in ytm_play.groups() if g), "").strip()
+        from tools.ytmusic_player import ytmusic_player
+        if not query or "liked" in lower:
+            return ytmusic_player.play_liked_songs()
+        return ytmusic_player.play(query)
+
+    # Media Controls
+    if lower in ("pause music", "pause the song", "pause song", "pause audio"):
+        from tools.ytmusic_player import ytmusic_player
+        return ytmusic_player.pause()
+
+    if lower in ("resume music", "resume song", "unpause music", "continue music"):
+        from tools.ytmusic_player import ytmusic_player
+        return ytmusic_player.resume()
+
+    if lower in ("stop music", "stop the music", "stop song", "stop the song"):
+        from tools.ytmusic_player import ytmusic_player
+        return ytmusic_player.stop()
+
+    if lower in ("next song", "skip song", "next track", "skip track"):
+        from tools.ytmusic_player import ytmusic_player
+        return ytmusic_player.next_track()
+
+    if lower in ("previous song", "prev song", "previous track"):
+        from tools.ytmusic_player import ytmusic_player
+        return ytmusic_player.previous_track()
+
+    if lower in ("what song is this", "what song is playing", "what's playing", "now playing"):
+        from tools.ytmusic_player import ytmusic_player
+        return ytmusic_player.now_playing()
+
+    if lower in ("open youtube music", "launch youtube music", "go to youtube music"):
+        open_url("https://music.youtube.com")
+        return "Opening YouTube Music"
+
+    # -----------------------
+    # 3. YOUTUBE SEARCH & PLAYBACK
     # -----------------------
     yt_play = re.search(r'^(?:play\s+(.+)\s+on\s+youtube|search\s+youtube\s+for\s+(.+)|youtube\s+search\s+(.+))$', lower)
     if yt_play:

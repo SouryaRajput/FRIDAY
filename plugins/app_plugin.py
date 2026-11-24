@@ -37,7 +37,7 @@ class AppLauncherPlugin(FastCommandPlugin):
     
     PREFIXES = [
         "can you", "could you", "would you", "please",
-        "just", "hey", "orion", "hey orion", "first",
+        "just", "hey", "friday", "hey friday", "orion", "hey orion", "jarvis", "hey jarvis", "first",
     ]
     
     def handle(self, text: str) -> Optional[Dict[str, Any]]:

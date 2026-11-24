@@ -42,6 +42,30 @@ class HybridRouterTests(unittest.TestCase):
         self.assertIn(decision.mode, ["FAST", "CLARIFY"])
         self.assertIsInstance(decision.confidence, float)
 
+    def test_contextual_search_query_formulation_for_smart_glasses(self):
+        context = [
+            {"role": "user", "content": "I am building DIY smart glasses with an ESP32 and cellular SIM module."},
+            {"role": "assistant", "content": "You can use a SIM7600 module for LTE connectivity."}
+        ]
+        decision = self.router.route(
+            "How much internet does cost? Like how many GBs if I use it for a month?",
+            context=context
+        )
+        self.assertEqual(decision.mode, "FAST")
+        self.assertEqual(decision.category, "web_search")
+        search_query = decision.task_spec.get("search_query", "").lower()
+        self.assertTrue(any(e in search_query for e in ["glasses", "sim7600", "esp32"]))
+        self.assertTrue(any(w in search_query for w in ["cellular", "data", "usage", "month"]))
+
+    def test_contextual_search_query_for_qualcomm_pricing(self):
+        decision = self.router.route("How much is the Qualcomm SOC cost?")
+        self.assertEqual(decision.mode, "FAST")
+        self.assertEqual(decision.category, "web_search")
+        search_query = decision.task_spec.get("search_query", "").lower()
+        self.assertIn("qualcomm", search_query)
+        self.assertTrue(any(w in search_query for w in ["price", "cost"]))
+
+
 if __name__ == "__main__":
     unittest.main()
 

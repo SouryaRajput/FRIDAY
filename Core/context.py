@@ -17,7 +17,13 @@ FOLLOWUP_WORDS = {
     "also",
     "why",
     "how",
-    "when"
+    "how much",
+    "how many",
+    "when",
+    "usually",
+    "so",
+    "then",
+    "but"
 }
 
 def is_followup(text):
@@ -43,9 +49,9 @@ def is_followup(text):
 def expand_followup(text):
     """
     Expands a short follow-up query by injecting recent conversation context.
-    Instead of just the previous question, it provides the last full exchange.
+    Provides the last two full exchanges for rich conversational continuity.
     """
-    recent_messages = get_recent_messages(count=2)
+    recent_messages = get_recent_messages(count=4)
     
     if not recent_messages:
         return text

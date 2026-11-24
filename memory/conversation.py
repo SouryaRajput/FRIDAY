@@ -13,24 +13,62 @@ SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 # Generate a session file for today
 SESSION_FILE = SESSIONS_DIR / f"{datetime.datetime.now().strftime('%Y-%m-%d')}.json"
 
-MAX_HISTORY = 4
-SUMMARY_TRIGGER = 8
+MAX_HISTORY = 16
+SUMMARY_TRIGGER = 24
+
+SESSION_META_FILE = SESSIONS_DIR / f"{datetime.datetime.now().strftime('%Y-%m-%d')}_meta.json"
 
 conversation_summary = ""
 active_task_summary = ""
+
+def _load_meta():
+    global conversation_summary, active_task_summary
+    if not SESSION_META_FILE.exists():
+        return
+    try:
+        with open(SESSION_META_FILE, "r") as f:
+            meta = json.load(f)
+            if not conversation_summary and meta.get("summary"):
+                conversation_summary = meta["summary"]
+            if not active_task_summary and meta.get("active_task"):
+                active_task_summary = meta["active_task"]
+    except Exception:
+        pass
+
+def _save_meta():
+    try:
+        with open(SESSION_META_FILE, "w") as f:
+            json.dump({
+                "summary": conversation_summary,
+                "active_task": active_task_summary
+            }, f, indent=2)
+    except Exception:
+        pass
 
 def load_session():
     if not SESSION_FILE.exists():
         return []
     try:
         with open(SESSION_FILE, "r") as f:
-            return json.load(f)
+            data = json.load(f)
+            return [m for m in data if isinstance(m, dict) and m.get("content", "").strip()]
     except:
         return []
 
 def save_session(history):
     with open(SESSION_FILE, "w") as f:
         json.dump(history, f, indent=2)
+
+def reset_session():
+    """Clear conversation history and active task metadata."""
+    global conversation_summary, active_task_summary
+    conversation_summary = ""
+    active_task_summary = ""
+    save_session([])
+    _save_meta()
+
+def clear_history():
+    reset_session()
 
 def extract_topic(text):
     text = text.lower()
@@ -77,16 +115,19 @@ Snippet:
                 active_task_summary = result
             else:
                 active_task_summary = ""
+            _save_meta()
     except Exception as e:
         print("[ACTIVE TASK TRACKER ERROR]", e)
 
 def add_user_message(text):
+    if not text or not str(text).strip():
+        return
     with lock:
         history = load_session()
         topic = extract_topic(text)
         history.append({
             "role": "user",
-            "content": text,
+            "content": text.strip(),
             "topic": topic
         })
         save_session(history)
@@ -96,6 +137,8 @@ def add_user_message(text):
     trim_history()
 
 def add_assistant_message(text):
+    if not text or not str(text).strip():
+        return
     with lock:
         history = load_session()
         topic = "general"
@@ -104,7 +147,7 @@ def add_assistant_message(text):
             
         history.append({
             "role": "assistant",
-            "content": text,
+            "content": text.strip(),
             "topic": topic
         })
         save_session(history)
@@ -115,6 +158,7 @@ def add_assistant_message(text):
 
 def get_history():
     with lock:
+        _load_meta()
         history = load_session()
         recent = [{"role": m["role"], "content": m["content"]} for m in history[-MAX_HISTORY:]]
 
@@ -163,6 +207,7 @@ def _trim_background():
             
         if isinstance(new_summary_data, dict) and new_summary_data.get("summary"):
             conversation_summary = new_summary_data["summary"]
+            _save_meta()
             
             from memory.manager import remember
             for fact in new_summary_data.get("important_facts", []):

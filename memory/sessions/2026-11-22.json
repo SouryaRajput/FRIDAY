@@ -1,0 +1,17 @@
+[
+  {
+    "role": "assistant",
+    "content": "Critics give it a 10 out of 10.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "hello",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Hey! What\u2019s up?",
+    "topic": "general"
+  }
+]

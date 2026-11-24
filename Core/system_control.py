@@ -77,6 +77,9 @@ def _scan_installed_apps(force_refresh: bool = False) -> Dict[str, str]:
                 if item.endswith(".app"):
                     base = item[:-4].lower().strip()
                     apps[base] = os.path.join(app_dir, item)
+                elif item.endswith(".desktop"):
+                    base = item[:-8].lower().strip()
+                    apps[base] = os.path.join(app_dir, item)
         except Exception:
             continue
 
@@ -127,6 +130,11 @@ def find_local_app(app_name: str) -> Optional[str]:
         found = shutil.which(canonical) or shutil.which(clean)
         if found:
             return found
+        if clean in ("terminal", "term", "iterm", "iterm2"):
+            for term_cmd in ["x-terminal-emulator", "kitty", "foot", "alacritty", "gnome-terminal", "konsole", "xterm"]:
+                term_path = shutil.which(term_cmd)
+                if term_path:
+                    return term_path
 
     return None
 
@@ -227,7 +235,7 @@ def parse_open_targets(text: str, target: str = "") -> List[str]:
 
     # Remove conversational prefixes before the verb
     raw = re.sub(
-        r'^(?:can you|could you|would you|please|just|i missed|first|hey|orion)?\s*(?:open|launch)\s+',
+        r'^(?:can you|could you|would you|please|just|i missed|first|hey|friday|orion)?\s*(?:open|launch)\s+',
         '',
         raw,
         flags=re.IGNORECASE

@@ -599,7 +599,7 @@
       "timestamp": 1780674137.4999812,
       "importance": 1.0
     },
-    "The assistant identified itself as 'ORION'.": {
+    "The assistant identified itself as 'FRIDAY'.": {
       "value": "Context tags: black holes, white holes, wormholes, email ownership, capital cities, identity",
       "timestamp": 1780674137.503497,
       "importance": 1.0
@@ -609,79 +609,34 @@
       "timestamp": 1780674137.506455,
       "importance": 1.0
     },
-    "The user previously mistook ORION for Jarvis.": {
-      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+    "The user previously mistook FRIDAY for Jarvis or Orion.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, FRIDAY identity",
       "timestamp": 1780674182.014718,
       "importance": 1.0
     },
-    "ORION confirmed its identity.": {
-      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+    "FRIDAY confirmed its identity.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, FRIDAY identity",
       "timestamp": 1780674182.020264,
       "importance": 1.0
     },
-    "ORION correctly identified Patna as the capital of Bihar.": {
-      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+    "FRIDAY correctly identified Patna as the capital of Bihar.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, FRIDAY identity",
       "timestamp": 1780674182.0239859,
       "importance": 1.0
     },
     "The user suggested testing for unexpected scenarios.": {
-      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+      "value": "Context tags: Prime Minister of India, testing scenarios, FRIDAY identity",
       "timestamp": 1780674182.027104,
       "importance": 1.0
     },
-    "ORION offered to add test cases to a test plan.": {
-      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+    "FRIDAY offered to add test cases to a test plan.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, FRIDAY identity",
       "timestamp": 1780674182.031544,
       "importance": 1.0
     },
-    "ORION correctly identified Narendra Modi as the Prime Minister of India.": {
-      "value": "Context tags: Prime Minister of India, testing scenarios, ORION identity",
+    "FRIDAY correctly identified Narendra Modi as the Prime Minister of India.": {
+      "value": "Context tags: Prime Minister of India, testing scenarios, FRIDAY identity",
       "timestamp": 1780674182.040376,
-      "importance": 1.0
-    },
-    "The user wants to extract a PDF from a website.": {
-      "value": "Context tags: devtools, pdf extraction, network tab, curl",
-      "timestamp": 1780720575.869497,
-      "importance": 1.0
-    },
-    "The assistant explained methods for extracting PDFs using DevTools (Save as, Network tab, cURL).": {
-      "value": "Context tags: devtools, pdf extraction, network tab, curl",
-      "timestamp": 1780720575.873499,
-      "importance": 1.0
-    },
-    "The assistant successfully extracted the PDF for the user by finding its URL in a JavaScript file and using cURL.": {
-      "value": "Context tags: devtools, pdf extraction, network tab, curl",
-      "timestamp": 1780720575.878365,
-      "importance": 1.0
-    },
-    "The user is asking where the extracted PDF is saved.": {
-      "value": "Context tags: devtools, pdf extraction, network tab, curl",
-      "timestamp": 1780720575.8821409,
-      "importance": 1.0
-    },
-    "The user asked the assistant to extract a PDF from a website using devtools.": {
-      "value": "Context tags: devtools, pdf extraction, web scraping",
-      "timestamp": 1780720577.215523,
-      "importance": 1.0
-    },
-    "The assistant explained the process of using devtools for PDF extraction, including limitations of 'Save as' and the use of the 'Network' tab and 'Copy as cURL'.": {
-      "value": "Context tags: devtools, pdf extraction, web scraping",
-      "timestamp": 1780720577.219338,
-      "importance": 1.0
-    },
-    "The assistant successfully extracted the PDF by finding its URL in a JavaScript file and using 'Copy as cURL'.": {
-      "value": "Context tags: devtools, pdf extraction, web scraping",
-      "timestamp": 1780720577.222775,
-      "importance": 1.0
-    },
-    "The assistant saved the extracted PDF to the user's downloads folder.": {
-      "value": "Context tags: devtools, pdf extraction, web scraping",
-      "timestamp": 1780720577.226777,
-      "importance": 1.0
-    },
-    "The assistant initially told the user the file was in the downloads folder and named 'extracted_pdf.pdf'.": {
-      "value": "Context tags: file location, file name, troubleshooting",
-      "timestamp": 1780721708.405262,
       "importance": 1.0
     },
     "The user could not find a file with that name.": {
@@ -694,34 +649,9 @@
       "timestamp": 1780721708.420328,
       "importance": 1.0
     },
-    "The assistant extracted a PDF from a website using cURL.": {
-      "value": "Context tags: PDF extraction, Jio Hotstar, Asur",
-      "timestamp": 1780730601.067831,
-      "importance": 1.0
-    },
-    "The extracted PDF was saved as 'extracted_pdf'.": {
-      "value": "Context tags: PDF extraction, Jio Hotstar, Asur",
-      "timestamp": 1780730601.0771048,
-      "importance": 1.0
-    },
     "The assistant opened Jio Hotstar and played the latest episode of 'Asur'.": {
       "value": "Context tags: PDF extraction, Jio Hotstar, Asur",
       "timestamp": 1780730601.092885,
-      "importance": 1.0
-    },
-    "The user requested to extract a PDF from a website.": {
-      "value": "Context tags: PDF extraction, devtools, cURL, Jio Hotstar",
-      "timestamp": 1780730601.466066,
-      "importance": 1.0
-    },
-    "The assistant used devtools and 'Copy as cURL' to get the PDF URL.": {
-      "value": "Context tags: PDF extraction, devtools, cURL, Jio Hotstar",
-      "timestamp": 1780730601.47042,
-      "importance": 1.0
-    },
-    "The assistant downloaded the PDF and named it 'extracted_pdf'.": {
-      "value": "Context tags: PDF extraction, devtools, cURL, Jio Hotstar",
-      "timestamp": 1780730601.475816,
       "importance": 1.0
     },
     "The user then requested to play 'Asur' on Jio Hotstar.": {
@@ -814,7 +744,7 @@
       "timestamp": 1780767055.126763,
       "importance": 1.0
     },
-    "The assistant (Orion) set up the user's coding workflow, incorporating project timelines, machine learning discussions, and chemistry details (oxidation number, sulfur).": {
+    "The assistant (FRIDAY) set up the user's coding workflow, incorporating project timelines, machine learning discussions, and chemistry details (oxidation number, sulfur).": {
       "value": "Context tags: coding workflow, project details, machine learning, chemistry, code appending, Discord",
       "timestamp": 1780767659.0786262,
       "importance": 1.0
@@ -829,7 +759,7 @@
       "timestamp": 1780767659.092748,
       "importance": 1.0
     },
-    "The assistant (Orion) set up the user's coding workflow, incorporating project timelines, machine learning discussions, and chemistry details (oxidation number and sulfur).": {
+    "The assistant (FRIDAY) set up the user's coding workflow, incorporating project timelines, machine learning discussions, and chemistry details (oxidation number and sulfur).": {
       "value": "Context tags: coding workflow, code appending, Discord, Vercel",
       "timestamp": 1780767659.099094,
       "importance": 1.0
@@ -899,27 +829,12 @@
       "timestamp": 1780817198.125996,
       "importance": 1.0
     },
-    "The user is looking for a PDF named 'extracted_pdf' that the assistant downloaded.": {
-      "value": "Context tags: user's plans, Blinkyyy, PDF location",
-      "timestamp": 1780817198.129729,
+    "The assistant's name is FRIDAY, not Orion or Jarvis.": {
+      "value": "Context tags: Ray-Ban Meta Glasses, DIY Electronics, Smart Glasses, Hardware Specs",
+      "timestamp": 1795414381.3073063,
       "importance": 1.0
     },
-    "The assistant is checking for the PDF in the downloads folder or devtools.": {
-      "value": "Context tags: user's plans, Blinkyyy, PDF location",
-      "timestamp": 1780817198.133363,
-      "importance": 1.0
-    },
-    "The file 'extracted_pdf.pdf' is located in the downloads folder.": {
-      "value": "Context tags: file location, assistant identity",
-      "timestamp": 1780828826.868617,
-      "importance": 1.0
-    },
-    "The assistant's name is ORION, not Jarvis.": {
-      "value": "Context tags: file location, assistant identity",
-      "timestamp": 1780828826.873599,
-      "importance": 1.0
-    },
-    "ORION is a 24/7 AI and does not 'sleep'.": {
+    "FRIDAY is a 24/7 AI and does not 'sleep'.": {
       "value": "Context tags: file location, AI identity, AI functionality",
       "timestamp": 1780828827.4669728,
       "importance": 1.0
@@ -1027,6 +942,886 @@
     "The assistant is still confused and is trying to clarify if 'cheat meal' refers to a 'cheat day' in a coding project context.": {
       "value": "Context tags: misunderstanding, clarification, cheat meal, coding project",
       "timestamp": 1782498930.095249,
+      "importance": 1.0
+    },
+    "User requested to log in to Discord.": {
+      "value": "Context tags: Discord, Login, General Chat",
+      "timestamp": 1793266452.960031,
+      "importance": 1.0
+    },
+    "Assistant confirmed opening Discord on the web.": {
+      "value": "Context tags: Discord, Login, General Chat",
+      "timestamp": 1793266452.976005,
+      "importance": 1.0
+    },
+    "The user requested to log in to Discord twice.": {
+      "value": "Context tags: Discord, Pandemic, General Inquiry",
+      "timestamp": 1793266453.2177532,
+      "importance": 1.0
+    },
+    "The user mentioned the pandemic has scared them.": {
+      "value": "Context tags: Discord, Pandemic, General Inquiry",
+      "timestamp": 1793266453.224781,
+      "importance": 1.0
+    },
+    "The user used mixed Hindi and English in the first message.": {
+      "value": "Context tags: Discord, Pandemic, General Inquiry",
+      "timestamp": 1793266453.234587,
+      "importance": 1.0
+    },
+    "The user requested to log in to Discord.": {
+      "value": "Context tags: Discord, Login, Idle Timeout",
+      "timestamp": 1793266455.8447418,
+      "importance": 1.0
+    },
+    "The assistant opened Discord on the web.": {
+      "value": "Context tags: Discord, Login, Idle Timeout",
+      "timestamp": 1793266455.856771,
+      "importance": 1.0
+    },
+    "The user went to sleep due to an idle timeout.": {
+      "value": "Context tags: Discord, Login, Idle Timeout",
+      "timestamp": 1793266455.8645399,
+      "importance": 1.0
+    },
+    "User requested to log on to Discord": {
+      "value": "Context tags: Discord, Login, Idle Timeout, Sleep Mode",
+      "timestamp": 1793266456.2657092,
+      "importance": 1.0
+    },
+    "Assistant opened Discord on the web": {
+      "value": "Context tags: Discord, Login, Idle Timeout, Sleep Mode",
+      "timestamp": 1793266456.276031,
+      "importance": 1.0
+    },
+    "User entered idle timeout/sleep mode": {
+      "value": "Context tags: Discord, Login, Idle Timeout, Sleep Mode",
+      "timestamp": 1793266456.284262,
+      "importance": 1.0
+    },
+    "Assistant acknowledged the state change to sleeping": {
+      "value": "Context tags: Discord, Login, Idle Timeout, Sleep Mode",
+      "timestamp": 1793266456.292326,
+      "importance": 1.0
+    },
+    "The user triggered an idle timeout and went to sleep.": {
+      "value": "Context tags: Discord, Login, Idle Timeout, System State",
+      "timestamp": 1793266456.318914,
+      "importance": 1.0
+    },
+    "The system state changed from listening to sleeping.": {
+      "value": "Context tags: Discord, Login, Idle Timeout, System State",
+      "timestamp": 1793266456.326645,
+      "importance": 1.0
+    },
+    "The user and assistant discussed that a 180-degree turn is equivalent to a U-turn or complete reversal.": {
+      "value": "Context tags: geometry, direction, small talk",
+      "timestamp": 1793266537.413307,
+      "importance": 1.0
+    },
+    "The user ended the conversation with a casual greeting.": {
+      "value": "Context tags: geometry, direction, small talk",
+      "timestamp": 1793266537.424491,
+      "importance": 1.0
+    },
+    "The user identified a 180-degree condition as a U-turn or complete reversal.": {
+      "value": "Context tags: geometry, direction, casual_greeting",
+      "timestamp": 1793266537.6484969,
+      "importance": 1.0
+    },
+    "The user initiated a casual greeting.": {
+      "value": "Context tags: geometry, direction, casual_greeting",
+      "timestamp": 1793266537.654495,
+      "importance": 1.0
+    },
+    "The user is a freelancer aiming to build websites for the dental industry.": {
+      "value": "Context tags: freelancing, web development, dental websites, profiling",
+      "timestamp": 1793290206.435379,
+      "importance": 1.0
+    },
+    "The user initiated a 'profiling engine'.": {
+      "value": "Context tags: freelancing, web development, dental websites, profiling",
+      "timestamp": 1793290206.447457,
+      "importance": 1.0
+    },
+    "User is a freelancer interested in creating dental websites.": {
+      "value": "Context tags: web development, WordPress, web series, media search",
+      "timestamp": 1793290286.1918,
+      "importance": 1.0
+    },
+    "User asked if the assistant could find a web series called 'Lost'.": {
+      "value": "Context tags: web development, WordPress, web series, media search",
+      "timestamp": 1793290286.199492,
+      "importance": 1.0
+    },
+    "Assistant asked for clarification on the user's web development method (scratch vs WordPress).": {
+      "value": "Context tags: web development, WordPress, web series, media search",
+      "timestamp": 1793290286.205405,
+      "importance": 1.0
+    },
+    "User asked about building websites from scratch vs. using WordPress.": {
+      "value": "Context tags: web development, dental websites, media search, Lost TV series",
+      "timestamp": 1793290286.229471,
+      "importance": 1.0
+    },
+    "User asked for information on the web series 'Lost'.": {
+      "value": "Context tags: web development, dental websites, media search, Lost TV series",
+      "timestamp": 1793290286.2502232,
+      "importance": 1.0
+    },
+    "Assistant provided streaming options for 'Lost' (Hulu, Paramount+) but could not browse the live web.": {
+      "value": "Context tags: web development, dental websites, media search, Lost TV series",
+      "timestamp": 1793290286.255981,
+      "importance": 1.0
+    },
+    "The user is located in India.": {
+      "value": "Context tags: streaming, Lost, India, piracy, web development",
+      "timestamp": 1793290636.4416199,
+      "importance": 1.0
+    },
+    "The user is looking for free ways to watch the TV series 'Lost'.": {
+      "value": "Context tags: streaming, Lost, India, piracy, web development",
+      "timestamp": 1793290636.459007,
+      "importance": 1.0
+    },
+    "The assistant declined to provide piracy sites.": {
+      "value": "Context tags: streaming, Lost, India, piracy, web development",
+      "timestamp": 1793290636.466225,
+      "importance": 1.0
+    },
+    "The assistant suggested checking JioCinema, SonyLIV, Disney+ Hotstar, or Amazon Prime Video for legal access or trials.": {
+      "value": "Context tags: streaming, Lost, India, piracy, web development",
+      "timestamp": 1793290636.47577,
+      "importance": 1.0
+    },
+    "User is bored and looking for a web series to watch.": {
+      "value": "Context tags: web series recommendations, entertainment, TV shows",
+      "timestamp": 1793290686.536701,
+      "importance": 1.0
+    },
+    "User has already watched 'Dark' and 'The OA'.": {
+      "value": "Context tags: web series recommendations, entertainment, TV shows",
+      "timestamp": 1793290686.544624,
+      "importance": 1.0
+    },
+    "User previously watched 'Lost' (from prior context).": {
+      "value": "Context tags: web series recommendations, entertainment, TV shows",
+      "timestamp": 1793290686.554337,
+      "importance": 1.0
+    },
+    "Assistant recommended 'Severance', 'Mindhunter', and 'True Detective' Season One.": {
+      "value": "Context tags: web series recommendations, entertainment, TV shows",
+      "timestamp": 1793290686.565134,
+      "importance": 1.0
+    },
+    "User has already seen the series 'Dark'.": {
+      "value": "Context tags: web series recommendations, entertainment, streaming",
+      "timestamp": 1793290686.593753,
+      "importance": 1.0
+    },
+    "User previously watched 'Lost' and is interested in similar mind-bending mysteries.": {
+      "value": "Context tags: web series recommendations, entertainment, streaming",
+      "timestamp": 1793290686.604447,
+      "importance": 1.0
+    },
+    "Assistant recommended 'Severance' and 'The OA' after 'Dark' was rejected.": {
+      "value": "Context tags: web series recommendations, entertainment, streaming",
+      "timestamp": 1793290686.6141062,
+      "importance": 1.0
+    },
+    "The user plans to watch the series 'Mindhunter'.": {
+      "value": "Context tags: TV Series, Mindhunter, Recommendations, Dark, Severance",
+      "timestamp": 1793290789.6686132,
+      "importance": 1.0
+    },
+    "The user requested a non-spoiler summary of 'Mindhunter'.": {
+      "value": "Context tags: TV Series, Mindhunter, Recommendations, Dark, Severance",
+      "timestamp": 1793290789.677741,
+      "importance": 1.0
+    },
+    "The user is looking for series similar to 'Dark' but with less complex plots.": {
+      "value": "Context tags: TV Series, Mindhunter, Recommendations, Dark, Severance",
+      "timestamp": 1793290789.687256,
+      "importance": 1.0
+    },
+    "The assistant recommended 'Severance' as a simpler alternative to 'Dark'.": {
+      "value": "Context tags: TV Series, Mindhunter, Recommendations, Dark, Severance",
+      "timestamp": 1793290789.696759,
+      "importance": 1.0
+    },
+    "The user is looking for series similar to 'Dark' but with less complexity.": {
+      "value": "Context tags: TV Series, Mindhunter, Recommendations, Dark",
+      "timestamp": 1793290789.707346,
+      "importance": 1.0
+    },
+    "The user is looking for simpler alternatives to the series 'Dark'.": {
+      "value": "Context tags: TV Shows, Mindhunter, Dark, Recommendations",
+      "timestamp": 1793290854.969237,
+      "importance": 1.0
+    },
+    "The assistant described a plot involving office workers who surgically split their memories.": {
+      "value": "Context tags: TV Shows, Mindhunter, Dark, Recommendations",
+      "timestamp": 1793290854.9371588,
+      "importance": 1.0
+    },
+    "The user repeatedly echoed the phrase 'keep up'.": {
+      "value": "Context tags: TV Shows, Mindhunter, Dark, Recommendations",
+      "timestamp": 1793290854.960174,
+      "importance": 1.0
+    },
+    "The assistant described a plot involving office workers who surgically split their memories, noting it is mysterious but easy to follow.": {
+      "value": "Context tags: TV Shows, Mindhunter, Dark, Recommendations",
+      "timestamp": 1793290854.9763148,
+      "importance": 1.0
+    },
+    "The user asked for instructions on how to make an omelette.": {
+      "value": "Context tags: cooking, omelette, recipe",
+      "timestamp": 1793290870.041335,
+      "importance": 1.0
+    },
+    "The required ingredients are eggs, butter, and salt.": {
+      "value": "Context tags: cooking, omelette, recipe",
+      "timestamp": 1793290870.063075,
+      "importance": 1.0
+    },
+    "GTA 6 launched on November 19th": {
+      "value": "Context tags: GTA 6, Game Reviews, Release Date",
+      "timestamp": 1795357435.0793774,
+      "importance": 1.0
+    },
+    "User requested to check the latest reviews for GTA 6": {
+      "value": "Context tags: GTA 6, Game Reviews, Release Date",
+      "timestamp": 1795357435.4502065,
+      "importance": 1.0
+    },
+    "The user requested to check the latest reviews for GTA 6": {
+      "value": "Context tags: GTA 6, game reviews, release date",
+      "timestamp": 1795357435.4628057,
+      "importance": 1.0
+    },
+    "GTA 6 was released on November 19th": {
+      "value": "Context tags: GTA 6, Freelancing, Client Acquisition",
+      "timestamp": 1795357514.9080422,
+      "importance": 1.0
+    },
+    "The user's skills are creating websites and automation tools for small businesses.": {
+      "value": "Context tags: freelancing, client acquisition, web development, business automation",
+      "timestamp": 1795357628.366259,
+      "importance": 1.0
+    },
+    "The user is currently struggling to find work.": {
+      "value": "Context tags: freelancing, client acquisition, web development, business automation",
+      "timestamp": 1795357628.3779547,
+      "importance": 1.0
+    },
+    "The assistant proposed a strategy starting with personalized cold emails to local small businesses.": {
+      "value": "Context tags: freelancing, client acquisition, web development, business automation, cold outreach",
+      "timestamp": 1795357628.8110225,
+      "importance": 1.0
+    },
+    "The assistant offered to help draft cold emails or identify local business targets.": {
+      "value": "Context tags: freelancing, client acquisition, cold outreach, business strategy",
+      "timestamp": 1795359737.692099,
+      "importance": 1.0
+    },
+    "The user repeated their initial question, indicating a need for clear next steps.": {
+      "value": "Context tags: freelancing, client acquisition, cold outreach, business strategy",
+      "timestamp": 1795359737.7050233,
+      "importance": 1.0
+    },
+    "The user is a freelancer specializing in creating websites and automation tools for small businesses.": {
+      "value": "Context tags: freelancing, client acquisition, web development, automation, cold outreach",
+      "timestamp": 1795359738.795843,
+      "importance": 1.0
+    },
+    "The assistant offered to help draft cold emails or identify local leads.": {
+      "value": "Context tags: freelancing, client acquisition, web development, automation, cold outreach",
+      "timestamp": 1795359738.9886544,
+      "importance": 1.0
+    },
+    "The user has repeatedly stated their skill set without yet selecting a specific action to take.": {
+      "value": "Context tags: freelancing, client acquisition, web development, automation, cold outreach",
+      "timestamp": 1795359738.9419377,
+      "importance": 1.0
+    },
+    "The user is a freelancer who creates websites and automation tools for small businesses.": {
+      "value": "Context tags: freelancing, client acquisition, web development, automation, cold outreach",
+      "timestamp": 1795359738.9662244,
+      "importance": 1.0
+    },
+    "The user has repeatedly stated their skill set without selecting a specific next step.": {
+      "value": "Context tags: freelancing, client acquisition, web development, automation, cold outreach",
+      "timestamp": 1795359739.0128796,
+      "importance": 1.0
+    },
+    "Ray-Ban Meta Gen 3 features a 12-megapixel camera capable of 3K video.": {
+      "value": "Context tags: Ray-Ban Meta Glasses, DIY Electronics, Smart Glasses, Hardware Specs",
+      "timestamp": 1795414381.5567408,
+      "importance": 1.0
+    },
+    "The device includes a six-microphone array.": {
+      "value": "Context tags: Ray-Ban Meta Glasses, DIY Electronics, Smart Glasses, Hardware Specs",
+      "timestamp": 1795414381.5720968,
+      "importance": 1.0
+    },
+    "The device uses an integrated Meta AI system for on-device processing, though the specific processor is not publicly identified.": {
+      "value": "Context tags: Ray-Ban Meta Glasses, DIY Electronics, Smart Glasses, Hardware Specs",
+      "timestamp": 1795414381.5913236,
+      "importance": 1.0
+    },
+    "The user is interested in building a DIY version of the glasses.": {
+      "value": "Context tags: Ray-Ban Meta Glasses, DIY Electronics, Smart Glasses, Hardware Specs",
+      "timestamp": 1795414381.6494174,
+      "importance": 1.0
+    },
+    "Ray-Ban Meta Gen 3 uses aggressive power management, low-voltage SoCs, and dedicated neural engines for efficient on-device processing.": {
+      "value": "Context tags: Ray-Ban Meta Gen 3, DIY Build, SoC Architecture, ESP32, Raspberry Pi Zero, On-device AI",
+      "timestamp": 1795414471.0933347,
+      "importance": 1.0
+    },
+    "The glasses use a hybrid approach where the phone handles heavy AI tasks to keep local latency low.": {
+      "value": "Context tags: Ray-Ban Meta Gen 3, DIY Build, SoC Architecture, ESP32, Raspberry Pi Zero, On-device AI",
+      "timestamp": 1795414471.1533947,
+      "importance": 1.0
+    },
+    "ESP32 is insufficient for this build as it lacks the horsepower for real-time video encoding and complex AI inference.": {
+      "value": "Context tags: Ray-Ban Meta Gen 3, DIY Build, SoC Architecture, ESP32, Raspberry Pi Zero, On-device AI",
+      "timestamp": 1795414471.1664257,
+      "importance": 1.0
+    },
+    "The user is currently evaluating the Raspberry Pi Zero as a potential alternative component.": {
+      "value": "Context tags: Ray-Ban Meta Gen 3, DIY Build, SoC Architecture, ESP32, Raspberry Pi Zero, On-device AI",
+      "timestamp": 1795414471.2476287,
+      "importance": 1.0
+    },
+    "Ray-Ban Meta Gen 3 uses aggressive power management, a dedicated neural engine, and hybrid offloading to the phone for heavy AI tasks.": {
+      "value": "Context tags: Ray-Ban Meta Gen 3, DIY Build, SoC Architecture, ESP32, Raspberry Pi Zero",
+      "timestamp": 1795414471.2686749,
+      "importance": 1.0
+    },
+    "ESP32 is insufficient for real-time video encoding or complex on-device AI inference.": {
+      "value": "Context tags: Ray-Ban Meta Gen 3, DIY Build, SoC Architecture, ESP32, Raspberry Pi Zero",
+      "timestamp": 1795414471.2816117,
+      "importance": 1.0
+    },
+    "Raspberry Pi Zero 2W is capable of basic video and lightweight AI but lacks the power for heavy real-time 3K processing or complex neural networks.": {
+      "value": "Context tags: Ray-Ban Meta Gen 3, DIY Build, SoC Architecture, ESP32, Raspberry Pi Zero",
+      "timestamp": 1795414471.2957394,
+      "importance": 1.0
+    },
+    "Raspberry Pi Zero 2W is insufficient for heavy real-time 3K video processing or complex neural networks.": {
+      "value": "Context tags: hardware, Raspberry Pi, Meta Ray-Ban, chipset, AI processing",
+      "timestamp": 1795414865.1962605,
+      "importance": 1.0
+    },
+    "Meta has not publicly disclosed the specific chipset for the Gen 3, though it is likely a custom system-on-chip.": {
+      "value": "Context tags: hardware, Raspberry Pi, Meta Ray-Ban, chipset, AI processing",
+      "timestamp": 1795414865.276347,
+      "importance": 1.0
+    },
+    "The assistant does not have access to a tool named 'matric'.": {
+      "value": "Context tags: hardware, Raspberry Pi, Meta Ray-Ban, chipset, AI processing",
+      "timestamp": 1795414865.2964387,
+      "importance": 1.0
+    },
+    "The assistant's identity and name is FRIDAY. The wake word is Friday or Hey Friday.": {
+      "value": "Context tags: assistant identity, wake word, FRIDAY",
+      "timestamp": 1795416943.935494,
+      "importance": 1.0
+    },
+    "The assistant's name is FRIDAY.": {
+      "value": "Context tags: identity, assistant_name, capabilities",
+      "timestamp": 1795433750.5905266,
+      "importance": 1.0
+    },
+    "FRIDAY is a personal AI assistant capable of launching apps and searching the web.": {
+      "value": "Context tags: identity, assistant_name, capabilities",
+      "timestamp": 1795433750.9538152,
+      "importance": 1.0
+    },
+    "User wants to build DIY Ray-Ban Meta style glasses.": {
+      "value": "Context tags: DIY, Smart Glasses, Hardware, SoC, Ray-Ban Meta",
+      "timestamp": 1795433826.4732974,
+      "importance": 1.0
+    },
+    "Assistant advised that ESP32 or Pi Zero are insufficient for real-time video/AI.": {
+      "value": "Context tags: DIY, Smart Glasses, Hardware, SoC, Ray-Ban Meta",
+      "timestamp": 1795433826.5592253,
+      "importance": 1.0
+    },
+    "Qualcomm Snapdragon XR2 or high-end NPU SoCs are recommended.": {
+      "value": "Context tags: DIY, Smart Glasses, Hardware, SoC, Ray-Ban Meta",
+      "timestamp": 1795433826.5804472,
+      "importance": 1.0
+    },
+    "Housing the SoC requires a custom 3D-printed temple module with significant thermal and battery challenges.": {
+      "value": "Context tags: DIY, Smart Glasses, Hardware, SoC, Ray-Ban Meta",
+      "timestamp": 1795433826.662437,
+      "importance": 1.0
+    },
+    "The user wants to build Ray-Ban Meta style DIY glasses.": {
+      "value": "Context tags: DIY Electronics, Smart Glasses, SoC Selection, Hardware Design, Thermal Management",
+      "timestamp": 1795433826.680316,
+      "importance": 1.0
+    },
+    "The assistant advised that ESP32 or Pi Zero are insufficient for real-time video/AI tasks.": {
+      "value": "Context tags: DIY Electronics, Smart Glasses, SoC Selection, Hardware Design, Thermal Management",
+      "timestamp": 1795433826.6937575,
+      "importance": 1.0
+    },
+    "A high-performance SoC like Qualcomm Snapdragon XR2 or an NPU-equipped chip is required.": {
+      "value": "Context tags: DIY Electronics, Smart Glasses, SoC Selection, Hardware Design, Thermal Management",
+      "timestamp": 1795433826.7106516,
+      "importance": 1.0
+    },
+    "Fitting such an SoC into a spectacle temple requires a custom 3D-printed module with significant thermal and battery integration challenges.": {
+      "value": "Context tags: DIY Electronics, Smart Glasses, SoC Selection, Hardware Design, Thermal Management",
+      "timestamp": 1795433826.7483711,
+      "importance": 1.0
+    },
+    "The user indicated they have an alternative plan but have not yet shared the details.": {
+      "value": "Context tags: DIY Electronics, Smart Glasses, SoC Selection, Hardware Design, Thermal Management",
+      "timestamp": 1795433826.7721364,
+      "importance": 1.0
+    },
+    "User plans to use ESP32 in the glasses for camera feed and control, offloading heavy AI processing to a laptop.": {
+      "value": "Context tags: DIY smart glasses, ESP32, offloading processing, latency, connectivity",
+      "timestamp": 1795433880.5333354,
+      "importance": 1.0
+    },
+    "Using a laptop connection reduces heat and power issues in the glasses but limits mobility.": {
+      "value": "Context tags: DIY smart glasses, ESP32, offloading processing, latency, connectivity",
+      "timestamp": 1795433880.9006069,
+      "importance": 1.0
+    },
+    "Using a mobile hotspot increases mobility but introduces bandwidth bottlenecks, higher latency, and potential packet loss compared to direct Wi-Fi or USB.": {
+      "value": "Context tags: DIY smart glasses, ESP32, offloading processing, latency, connectivity",
+      "timestamp": 1795433880.9164448,
+      "importance": 1.0
+    },
+    "The user is building an ESP32-based prototype that does not include a camera.": {
+      "value": "Context tags: ESP32, Connectivity, Bluetooth, Wi-Fi, Prototype, Hardware",
+      "timestamp": 1795433977.5826385,
+      "importance": 1.0
+    },
+    "The user intends to connect the ESP32 to a phone via Bluetooth.": {
+      "value": "Context tags: ESP32, Connectivity, Bluetooth, Wi-Fi, Prototype, Hardware",
+      "timestamp": 1795433977.6836853,
+      "importance": 1.0
+    },
+    "The assistant confirmed that Bluetooth is suitable for this prototype because it only transmits control signals and small sensor data, not video.": {
+      "value": "Context tags: ESP32, Connectivity, Bluetooth, Wi-Fi, Prototype, Hardware",
+      "timestamp": 1795433977.7303486,
+      "importance": 1.0
+    },
+    "User is building a DIY smart glasses prototype using an ESP32 and a laptop for AI processing.": {
+      "value": "Context tags: DIY smart glasses, prototype development, latency management, ESP32, AI processing",
+      "timestamp": 1795434259.8661475,
+      "importance": 1.0
+    },
+    "User has decided to accept high latency for the current prototype phase.": {
+      "value": "Context tags: DIY smart glasses, prototype development, latency management, ESP32, AI processing",
+      "timestamp": 1795434259.8975153,
+      "importance": 1.0
+    },
+    "User plans to optimize latency in future versions.": {
+      "value": "Context tags: DIY smart glasses, prototype development, latency management, ESP32, AI processing",
+      "timestamp": 1795434259.9110246,
+      "importance": 1.0
+    },
+    "Assistant advised prioritizing functionality over speed for the prototype while monitoring frame rate.": {
+      "value": "Context tags: DIY smart glasses, prototype development, latency management, ESP32, AI processing",
+      "timestamp": 1795434259.924215,
+      "importance": 1.0
+    },
+    "The user is using a mobile hotspot to connect an ESP32 to a home laptop server.": {
+      "value": "Context tags: DIY smart glasses, network latency, ESP32, mobile hotspot, prototype architecture",
+      "timestamp": 1795434355.901329,
+      "importance": 1.0
+    },
+    "The assistant estimated 50-150ms round-trip latency for the network hop, with potential for higher spikes due to jitter.": {
+      "value": "Context tags: DIY smart glasses, network latency, ESP32, mobile hotspot, prototype architecture",
+      "timestamp": 1795434355.9767385,
+      "importance": 1.0
+    },
+    "The user clarified that the prototype does not push video frames, contradicting the assistant's assumption about 1-2 second end-to-end latency for video.": {
+      "value": "Context tags: DIY smart glasses, network latency, ESP32, mobile hotspot, prototype architecture",
+      "timestamp": 1795434355.9916828,
+      "importance": 1.0
+    },
+    "The user previously decided to accept high latency for the initial prototype to prioritize functionality.": {
+      "value": "Context tags: DIY smart glasses, network latency, ESP32, mobile hotspot, prototype architecture",
+      "timestamp": 1795434356.0472746,
+      "importance": 1.0
+    },
+    "The user's prototype uses ESP32 to send control signals and small sensor data to a home laptop via a mobile hotspot, not video frames.": {
+      "value": "Context tags: DIY smart glasses, network latency, ESP32, mobile hotspot, prototype architecture",
+      "timestamp": 1795434356.062038,
+      "importance": 1.0
+    },
+    "The assistant estimated the latency for this specific data type to be 20-50 milliseconds, which is acceptable for a prototype.": {
+      "value": "Context tags: DIY smart glasses, network latency, ESP32, mobile hotspot, prototype architecture",
+      "timestamp": 1795434356.0831957,
+      "importance": 1.0
+    },
+    "The assistant initially misestimated latency as 1-2 seconds assuming video transmission, but corrected this after the user clarified the data type.": {
+      "value": "Context tags: DIY smart glasses, network latency, ESP32, mobile hotspot, prototype architecture",
+      "timestamp": 1795434356.1086657,
+      "importance": 1.0
+    },
+    "The smart glasses prototype uses ESP32 to transmit control signals and sensor data via a mobile hotspot.": {
+      "value": "Context tags: smart glasses, latency, cloud inference, hardware selection, ESP32",
+      "timestamp": 1795434405.0289733,
+      "importance": 1.0
+    },
+    "Local transmission latency is estimated at 20-50ms, which is suitable for the prototype.": {
+      "value": "Context tags: smart glasses, latency, cloud inference, hardware selection, ESP32",
+      "timestamp": 1795434405.3675835,
+      "importance": 1.0
+    },
+    "The system architecture involves the glasses calling a laptop API, which then calls a cloud inference service (e.g., Grok) to generate AI responses.": {
+      "value": "Context tags: smart glasses, latency, cloud inference, hardware selection, ESP32",
+      "timestamp": 1795434405.381413,
+      "importance": 1.0
+    },
+    "The total round-trip latency including cloud inference is estimated at 1-2 seconds.": {
+      "value": "Context tags: smart glasses, latency, cloud inference, hardware selection, ESP32",
+      "timestamp": 1795434405.4152422,
+      "importance": 1.0
+    },
+    "The user is seeking recommendations for a budget-friendly chipset that supports fast, conversational AI inference.": {
+      "value": "Context tags: smart glasses, latency, cloud inference, hardware selection, ESP32",
+      "timestamp": 1795434405.4404721,
+      "importance": 1.0
+    },
+    "The user is building a DIY smart glasses prototype that transmits control signals and sensor data via ESP32 over a mobile hotspot.": {
+      "value": "Context tags: smart glasses, edge inference, chipset selection, ESP32, prototype development",
+      "timestamp": 1795434477.520709,
+      "importance": 1.0
+    },
+    "The system involves a cloud inference round-trip via a laptop, resulting in 1-2 second latency.": {
+      "value": "Context tags: smart glasses, edge inference, chipset selection, ESP32, prototype development",
+      "timestamp": 1795434477.5421143,
+      "importance": 1.0
+    },
+    "The user requires a very small chip that fits in a 3D-printed glass temple with strict thermal and power constraints.": {
+      "value": "Context tags: smart glasses, edge inference, chipset selection, ESP32, prototype development",
+      "timestamp": 1795434477.4714987,
+      "importance": 1.0
+    },
+    "The user has decided to stick with the ESP32 for the current prototype phase.": {
+      "value": "Context tags: smart glasses, edge inference, chipset selection, ESP32, prototype development",
+      "timestamp": 1795434477.4877517,
+      "importance": 1.0
+    },
+    "The user requires a very small chip that fits in a 3D-printed glass temple.": {
+      "value": "Context tags: smart glasses, edge inference, chipset selection, ESP32, prototype development",
+      "timestamp": 1795434477.563813,
+      "importance": 1.0
+    },
+    "The assistant recommended GAP9 and STM32N6 as the smallest options for strict thermal and power constraints.": {
+      "value": "Context tags: smart glasses, edge inference, chipset selection, ESP32, prototype development",
+      "timestamp": 1795434477.5922515,
+      "importance": 1.0
+    },
+    "The user decided to proceed with the ESP32 for the current prototype phase.": {
+      "value": "Context tags: smart glasses, edge inference, chipset selection, ESP32, prototype development",
+      "timestamp": 1795434477.6134474,
+      "importance": 1.0
+    },
+    "User decided to use ESP32 for the prototype phase due to cost and ease of use.": {
+      "value": "Context tags: DIY smart glasses, ESP32, Connectivity, Cellular SIM, Prototype hardware",
+      "timestamp": 1795434538.3010333,
+      "importance": 1.0
+    },
+    "User is considering adding a small WiFi module with a SIM card to the smart glasses.": {
+      "value": "Context tags: DIY smart glasses, ESP32, Connectivity, Cellular SIM, Prototype hardware",
+      "timestamp": 1795434538.2884364,
+      "importance": 1.0
+    },
+    "User is considering adding a small WiFi module with a SIM card for cellular connectivity in the smart glasses.": {
+      "value": "Context tags: DIY smart glasses, ESP32, Connectivity, Cellular SIM, Prototype hardware",
+      "timestamp": 1795434538.347994,
+      "importance": 1.0
+    },
+    "User is building a DIY smart glasses prototype using an ESP32.": {
+      "value": "Context tags: DIY smart glasses, ESP32, cellular connectivity, cloud inference, hardware architecture",
+      "timestamp": 1795434593.4202993,
+      "importance": 1.0
+    },
+    "User wants to offload processing to the cloud to keep the glasses lightweight and cost-effective.": {
+      "value": "Context tags: DIY smart glasses, ESP32, cellular connectivity, cloud inference, hardware architecture",
+      "timestamp": 1795434593.76486,
+      "importance": 1.0
+    },
+    "Assistant recommended using a 5G USB dongle connected to a laptop as the fastest and cheapest solution for cloud connectivity.": {
+      "value": "Context tags: DIY smart glasses, ESP32, cellular connectivity, cloud inference, hardware architecture",
+      "timestamp": 1795434593.7912517,
+      "importance": 1.0
+    },
+    "The user is building a DIY smart glasses prototype using an ESP32.": {
+      "value": "Context tags: DIY smart glasses, ESP32, cellular connectivity, LTE modem, cloud inference, 5G USB dongle",
+      "timestamp": 1795434593.8123057,
+      "importance": 1.0
+    },
+    "The user wants to offload processing to the cloud to keep the glasses lightweight and cost-effective.": {
+      "value": "Context tags: DIY smart glasses, ESP32, cellular connectivity, LTE modem, cloud inference, 5G USB dongle",
+      "timestamp": 1795434593.8391373,
+      "importance": 1.0
+    },
+    "The assistant recommended using a 5G USB dongle connected to a laptop as the fastest and cheapest method for cloud inference.": {
+      "value": "Context tags: DIY smart glasses, ESP32, cellular connectivity, LTE modem, cloud inference, 5G USB dongle",
+      "timestamp": 1795434593.8619213,
+      "importance": 1.0
+    },
+    "Hardware subcomponent 0 tested and confirmed functional": {
+      "value": "Context tags: hardware_testing, subcomponent_validation, sequential_testing",
+      "timestamp": 1795437460.191739,
+      "importance": 1.0
+    },
+    "Hardware subcomponent 1 tested and confirmed functional": {
+      "value": "Context tags: hardware_testing, subcomponent_validation, sequential_testing",
+      "timestamp": 1795437460.2675357,
+      "importance": 1.0
+    },
+    "Hardware subcomponent 2 tested and confirmed functional": {
+      "value": "Context tags: hardware_testing, subcomponent_validation, sequential_testing",
+      "timestamp": 1795437460.283166,
+      "importance": 1.0
+    },
+    "Hardware subcomponent 3 tested and confirmed functional": {
+      "value": "Context tags: hardware_testing, subcomponent_validation, sequential_testing",
+      "timestamp": 1795437460.4133115,
+      "importance": 1.0
+    },
+    "The user is testing hardware subcomponents 0 through 8 for their DIY smart glasses project.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, cloud processing",
+      "timestamp": 1795441950.3075428,
+      "importance": 1.0
+    },
+    "Subcomponents 0 through 7 have been confirmed as functional.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, cloud processing",
+      "timestamp": 1795441950.2436986,
+      "importance": 1.0
+    },
+    "Previous context established a 5G USB dongle connected to a laptop as the chosen cloud processing method.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, cloud processing",
+      "timestamp": 1795441950.2798326,
+      "importance": 1.0
+    },
+    "All tested subcomponents (0-8) have been confirmed as functional.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, cloud processing",
+      "timestamp": 1795441950.3638523,
+      "importance": 1.0
+    },
+    "Previous context established that a 5G USB dongle connected to a laptop is the chosen processing method.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, cloud processing",
+      "timestamp": 1795441950.44247,
+      "importance": 1.0
+    },
+    "Hardware subcomponents 0 through 9 have been verified as functional.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, coding environment setup",
+      "timestamp": 1795441986.565941,
+      "importance": 1.0
+    },
+    "The assistant cannot directly access the user's local file system or terminal.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, coding environment setup",
+      "timestamp": 1795441986.6547208,
+      "importance": 1.0
+    },
+    "The user requested help setting up their coding environment.": {
+      "value": "Context tags: DIY smart glasses, hardware testing, coding environment setup",
+      "timestamp": 1795441986.6793194,
+      "importance": 1.0
+    },
+    "User is designing Edith-type smart glasses inspired by Iron Man and Spider-Man.": {
+      "value": "Context tags: smart_glasses, hardware_design, project_concept, iron_man_reference",
+      "timestamp": 1795445170.2180831,
+      "importance": 1.0
+    },
+    "Previous context: Hardware subcomponents 0, 1, 2, and 3 have been tested and confirmed functional.": {
+      "value": "Context tags: smart_glasses, hardware_design, project_concept, iron_man_reference",
+      "timestamp": 1795445179.0663583,
+      "importance": 1.0
+    },
+    "No specific hardware specifications, constraints, or design decisions were provided in the current segment beyond the project concept.": {
+      "value": "Context tags: smart_glasses, hardware_design, project_concept, iron_man_reference",
+      "timestamp": 1795445179.2280433,
+      "importance": 1.0
+    },
+    "User mentioned names/terms: 'Pony', 'Lian', 'Bronsa', 'Aadha', 'Pry', 'M. Sehouti', 'Henn' without providing context or definition.": {
+      "value": "Context tags: greeting, unclear_references, status_check",
+      "timestamp": 1795445179.2530637,
+      "importance": 1.0
+    },
+    "Assistant requested clarification on the nature of these names (people, characters, or project names) but received no specific explanation.": {
+      "value": "Context tags: greeting, unclear_references, status_check",
+      "timestamp": 1795445179.277404,
+      "importance": 1.0
+    },
+    "No new hardware specifications, constraints, or design decisions were established in this segment.": {
+      "value": "Context tags: greeting, unclear_references, status_check",
+      "timestamp": 1795445179.2981336,
+      "importance": 1.0
+    },
+    "Previous context of successful hardware subcomponent validation (Steps 0-3) remains the last confirmed technical state.": {
+      "value": "Context tags: greeting, unclear_references, status_check",
+      "timestamp": 1795445179.3179553,
+      "importance": 1.0
+    },
+    "User previously worked on an ESP32 prototype.": {
+      "value": "Context tags: smart_glasses, hardware_prototyping, esp32, snapdragon_xr2, jarvis_interface, iron_man_reference",
+      "timestamp": 1795445179.3444483,
+      "importance": 1.0
+    },
+    "Assistant suggests using a high-performance SoC like Snapdragon XR2 for real-time processing to achieve the desired 'Iron Man vibe'.": {
+      "value": "Context tags: smart_glasses, hardware_prototyping, esp32, snapdragon_xr2, jarvis_interface, iron_man_reference",
+      "timestamp": 1795445179.371783,
+      "importance": 1.0
+    },
+    "Previous context indicated successful validation of hardware subcomponents 0-3, but no specific specs were recorded in that segment.": {
+      "value": "Context tags: smart_glasses, hardware_prototyping, esp32, snapdragon_xr2, jarvis_interface, iron_man_reference",
+      "timestamp": 1795445179.4143333,
+      "importance": 1.0
+    },
+    "User is developing Edith-type smart glasses with a JARVIS-like interface.": {
+      "value": "Context tags: smart glasses, hardware testing, subcomponent validation, AR/VR development",
+      "timestamp": 1795445617.6958723,
+      "importance": 1.0
+    },
+    "Project is advanced smart glasses (Edith-type) with a JARVIS-like interface": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR processing",
+      "timestamp": 1795446246.002493,
+      "importance": 1.0
+    },
+    "Utilizes Snapdragon XR2 SoC for real-time AR/VR processing (explicitly not ESP32)": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR processing",
+      "timestamp": 1795446246.0694797,
+      "importance": 1.0
+    },
+    "Hardware subcomponents 0, 1, 2, and 3 have been tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR processing",
+      "timestamp": 1795446246.1114702,
+      "importance": 1.0
+    },
+    "Powered by Snapdragon XR2 SoC for real-time AR/VR processing": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR development",
+      "timestamp": 1795446295.9243534,
+      "importance": 1.0
+    },
+    "Project is in sequential hardware validation phase": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR development",
+      "timestamp": 1795446296.007029,
+      "importance": 1.0
+    },
+    "Subcomponent 0 tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR development",
+      "timestamp": 1795446296.0270398,
+      "importance": 1.0
+    },
+    "Subcomponent 1 tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR development",
+      "timestamp": 1795446296.0567706,
+      "importance": 1.0
+    },
+    "Subcomponent 2 tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR development",
+      "timestamp": 1795446296.0809984,
+      "importance": 1.0
+    },
+    "Subcomponent 3 tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, AR/VR development",
+      "timestamp": 1795446296.1063483,
+      "importance": 1.0
+    },
+    "Project is Edith-type smart glasses with a JARVIS-like interface": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447272.9263444,
+      "importance": 1.0
+    },
+    "Powered by Snapdragon XR2 SoC": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447273.0230236,
+      "importance": 1.0
+    },
+    "Subcomponents 0 through 3 were previously tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447273.0363853,
+      "importance": 1.0
+    },
+    "Subcomponent 4 has been tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447273.0550115,
+      "importance": 1.0
+    },
+    "Subcomponent 5 has been tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447273.1236987,
+      "importance": 1.0
+    },
+    "Subcomponent 6 has been tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447273.1412985,
+      "importance": 1.0
+    },
+    "Subcomponent 7 has been tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447273.1585567,
+      "importance": 1.0
+    },
+    "Subcomponent 8 has been tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, sequential testing, Snapdragon XR2, JARVIS interface",
+      "timestamp": 1795447273.176609,
+      "importance": 1.0
+    },
+    "Subcomponents 0 through 3 were previously validated and confirmed functional": {
+      "value": "Context tags: smart_glasses, hardware_validation, sequential_testing, snapdragon_xr2, jarvis_interface",
+      "timestamp": 1795447273.234907,
+      "importance": 1.0
+    },
+    "Subcomponent 8 is currently being tested": {
+      "value": "Context tags: smart_glasses, hardware_validation, sequential_testing, snapdragon_xr2, jarvis_interface",
+      "timestamp": 1795447273.3072312,
+      "importance": 1.0
+    },
+    "Project is Edith-type smart glasses powered by Snapdragon XR2 SoC": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448370.5577352,
+      "importance": 1.0
+    },
+    "Interface is JARVIS-like": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448482.0613403,
+      "importance": 1.0
+    },
+    "Subcomponents 0 through 3 have been individually tested and confirmed functional": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448482.0832746,
+      "importance": 1.0
+    },
+    "Subcomponents 4 through 7 were previously confirmed functional in prior context": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448370.673377,
+      "importance": 1.0
+    },
+    "Current active task is testing hardware subcomponent 8": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448370.6894808,
+      "importance": 1.0
+    },
+    "Project is Edith-type smart glasses": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448482.009285,
+      "importance": 1.0
+    },
+    "Hardware uses Snapdragon XR2 SoC": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448482.0274878,
+      "importance": 1.0
+    },
+    "Previous context indicated subcomponents 0-7 were functional, but current conversation explicitly confirms 0-3": {
+      "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
+      "timestamp": 1795448482.1068163,
       "importance": 1.0
     }
   },

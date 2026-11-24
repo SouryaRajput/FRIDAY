@@ -57,9 +57,9 @@ class MCPBridge:
         if constraints:
             constraints_section = "\n### Execution Constraints:\n" + "\n".join(f"- {c}" for c in constraints)
 
-        return f"""# ORION TASK SPECIFICATION: {task_id}
+        return f"""# FRIDAY TASK SPECIFICATION: {task_id}
 
-> **Directive for Coding Agent:** This is an automated task delegation from ORION V3 Project Manager.
+> **Directive for Coding Agent:** This is an automated task delegation from FRIDAY V3 Project Manager.
 > Implement the required modifications, ensure all linter and build tests pass, and report completion.
 
 ## Objective
@@ -73,7 +73,7 @@ class MCPBridge:
 ## Handoff Contract
 1. Perform file modifications strictly within workspace boundaries.
 2. Run project tests (`npm test` / `pytest`) to verify 0 regressions.
-3. When ready for verification, notify ORION or commit changes.
+3. When ready for verification, notify FRIDAY or commit changes.
 """
 
     def write_task_spec_to_workspace(

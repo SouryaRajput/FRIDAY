@@ -89,10 +89,8 @@ class VisionBrowser:
             self.playwright = sync_playwright().start()
 
             # Use user's real Chrome profile so all cookies, sessions, extensions are present.
-            # We copy the profile data into a Playwright-managed persistent context.
-            chrome_user_data = os.path.expanduser(
-                "~/Library/Application Support/Google/Chrome"
-            )
+            from Core.arbiter import arbiter
+            chrome_user_data = arbiter.get_chrome_user_data_dir()
 
             try:
                 self.context = self.playwright.chromium.launch_persistent_context(
@@ -125,7 +123,7 @@ class VisionBrowser:
     def _inject_bounding_boxes(self, page: Page) -> List[dict]:
         js_code = """
         () => {
-            document.querySelectorAll('.orion-overlay').forEach(el => el.remove());
+            document.querySelectorAll('.friday-overlay, .orion-overlay').forEach(el => el.remove());
 
             let selectors = 'a, button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [tabindex], [onclick], label[for], summary';
             let elements = document.querySelectorAll(selectors);
@@ -141,11 +139,11 @@ class VisionBrowser:
                 if (rect.top > window.innerHeight || rect.bottom < 0) return;
 
                 let box = document.createElement('div');
-                box.className = 'orion-overlay';
+                box.className = 'friday-overlay orion-overlay';
                 box.style.cssText = `position:fixed; left:${rect.left}px; top:${rect.top}px; width:${rect.width}px; height:${rect.height}px; border:2px solid #FF0000; background:rgba(255,0,0,0.08); z-index:999999; pointer-events:none;`;
 
                 let label = document.createElement('div');
-                label.className = 'orion-overlay';
+                label.className = 'friday-overlay orion-overlay';
                 label.style.cssText = `position:fixed; left:${rect.left}px; top:${Math.max(0, rect.top - 16)}px; background:#FF0000; color:#FFF; font:bold 11px monospace; padding:1px 4px; z-index:1000000; pointer-events:none;`;
                 label.innerText = counter;
 
@@ -272,7 +270,7 @@ USER CREDENTIALS:
 For new signups, ALWAYS use '{USER_PASSWORDS[0]}' as the password.
 """
 
-        prompt = f"""You are ORION's Browser Automation Agent. You control a real browser.
+        prompt = f"""You are FRIDAY's Browser Automation Agent. You control a real browser.
 
 GOAL: {goal}
 

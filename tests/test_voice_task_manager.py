@@ -44,6 +44,30 @@ class VoiceTaskManagerTests(unittest.TestCase):
         self.assertIn("resum", res.lower())
         self.assertEqual(self.store.get_task(task_id)["status"], "running")
 
+    def test_clean_goal_strips_transcripts_and_truncates(self):
+        """Ensure multi-line goals, terminal markers, and prefixes are cleaned."""
+        raw_goal = "You: Can you find realtors?\n[GRAPH] Node 1 running\nMore lines..."
+        cleaned = self.manager._clean_goal(raw_goal, max_len=30)
+        self.assertEqual(cleaned, "Can you find realtors?")
+
+        very_long = "This is an extremely long goal description that exceeds fifty characters by a wide margin"
+        cleaned_long = self.manager._clean_goal(very_long, max_len=50)
+        self.assertTrue(cleaned_long.endswith("..."))
+        self.assertLessEqual(len(cleaned_long), 53)
+
+    def test_startup_recovery_sanitizes_multiline_goal(self):
+        """Interrupted task with messy terminal paste must produce a short, clean announcement."""
+        task_id = "messy_task"
+        messy_goal = "You: [BG] Task started\nLine 2\nLine 3"
+        self.store.create_task(messy_goal, "Criteria", task_id=task_id)
+        self.store.update_task_status(task_id, "running")
+
+        spoken = self.manager.check_startup_recovery()
+        self.assertIsNotNone(spoken)
+        self.assertNotIn("Line 2", spoken)
+        self.assertNotIn("[BG]", spoken)
+        self.assertIn("interrupted task: 'Task started'", spoken)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,7 +78,7 @@ def _wikipedia_fallback(query: str):
     try:
         encoded = urllib.parse.quote(query)
         url = f"https://en.wikipedia.org/w/api.php?action=opensearch&search={encoded}&limit=3&namespace=0&format=json"
-        headers = {"User-Agent": "JarvisAssistant/2.0"}
+        headers = {"User-Agent": "FridayAssistant/2.0"}
         resp = requests.get(url, headers=headers, timeout=3.0)
         if resp.status_code == 200:
             data = resp.json()
@@ -93,6 +93,64 @@ def _wikipedia_fallback(query: str):
     except Exception as e:
         print(f"[WIKIPEDIA FALLBACK ERROR] {e}")
     return ""
+
+def _html_search_fallback(query: str, num_results: int = 3):
+    """Direct fallback to DuckDuckGo HTML search via primp/requests (<500ms, immune to bot detection)."""
+    try:
+        text = ""
+        status = 0
+        try:
+            import primp
+            client = primp.Client()
+            resp = client.get(f"https://html.duckduckgo.com/html/?q={urllib.parse.quote(query)}")
+            text = resp.text
+            status = resp.status_code
+        except Exception:
+            pass
+
+        if status != 200:
+            headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"}
+            resp = requests.get(f"https://html.duckduckgo.com/html/?q={urllib.parse.quote(query)}", headers=headers, timeout=5.0)
+            text = resp.text
+            status = resp.status_code
+
+        if status != 200:
+            return ""
+
+        soup = BeautifulSoup(text, "html.parser")
+        results = []
+        for div in soup.find_all("div", class_="result__body"):
+            snippet_elem = div.find("a", class_="result__snippet")
+            link_elem = div.find("a", class_="result__url")
+            h2 = div.find("h2")
+            title = h2.get_text(strip=True) if h2 else ""
+            snippet = snippet_elem.get_text(strip=True) if snippet_elem else ""
+            raw_url = link_elem.get("href", "") if link_elem else ""
+
+            # Unquote real target URL from DuckDuckGo redirect
+            real_url = raw_url
+            if "uddg=" in raw_url:
+                try:
+                    real_url = urllib.parse.unquote(raw_url.split("uddg=")[1].split("&")[0])
+                except Exception:
+                    real_url = raw_url
+
+            if title and snippet:
+                print(f"🌐 Search Result: {title} ({real_url})")
+                page_text = scrape_url(real_url) if real_url.startswith("http") else ""
+                content = f"Title: {title}\nURL: {real_url}\nSnippet: {snippet}"
+                if page_text:
+                    content += f"\nContent:\n{page_text}"
+                results.append(content)
+                if len(results) >= num_results:
+                    break
+
+        if results:
+            return "\n\n---\n\n".join(results)
+    except Exception as e:
+        print(f"[HTML SEARCH FALLBACK ERROR] {e}")
+    return ""
+
 
 def search_and_scrape(query, num_results=3):
     """Uses DuckDuckGo to search the web and scrapes the top results with multi-tier fallback."""
@@ -123,12 +181,17 @@ def search_and_scrape(query, num_results=3):
         except Exception as e:
             print(f"[SEARCH ERROR DDGS] {e}")
 
-    # Tier 2: Instant Answer API Fallback
+    # Tier 2: Resilient HTML Search via primp/requests
+    html_results = _html_search_fallback(query, num_results=num_results)
+    if html_results:
+        return html_results
+
+    # Tier 3: Instant Answer API Fallback
     instant = _instant_answer_fallback(query)
     if instant:
         return instant
 
-    # Tier 3: Wikipedia API Fallback
+    # Tier 4: Wikipedia API Fallback
     wiki = _wikipedia_fallback(query)
     if wiki:
         return wiki
@@ -146,7 +209,7 @@ def web_search_stream(query):
 
     # 2. Build Prompt
     system_prompt = """
-You are ORION, an ultra-intelligent, dynamic voice AI assistant.
+You are FRIDAY, an ultra-intelligent, dynamic voice AI assistant.
 You have just executed a real-time web search for the user and have live search results available.
 
 CRITICAL VOICE & SEARCH INSTRUCTIONS:
@@ -170,7 +233,7 @@ CRITICAL VOICE & SEARCH INSTRUCTIONS:
             model=model_name,
             messages=messages,
             temperature=0.3,
-            max_tokens=200,
+            max_tokens=350,
             stream=True
         )
         

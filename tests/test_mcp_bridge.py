@@ -44,7 +44,7 @@ class MCPBridgeTests(unittest.TestCase):
             acceptance_criteria="- Navbar links have padding-left: 24px\n- Mobile drawer closes on outside click",
             target_files=["src/components/Navbar.tsx", "src/styles/navbar.css"]
         )
-        self.assertIn("# ORION TASK SPECIFICATION: task_onyx_1", spec_content)
+        self.assertIn("# FRIDAY TASK SPECIFICATION: task_onyx_1", spec_content)
         self.assertIn("Align navigation bar items with 24px padding", spec_content)
         self.assertIn("src/components/Navbar.tsx", spec_content)
 
