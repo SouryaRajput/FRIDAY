@@ -42,17 +42,23 @@ class StateMachine:
         if self._state == new_state:
             return False
             
-        print(f"🚦 STATE CHANGE: {self._state.name} -> {new_state.name}")
         self._state = new_state
         self.last_state_change = time.time()
         
+        # Update Terminal UI state indicator
+        try:
+            from voice.terminal_ui import terminal_ui
+            terminal_ui.set_state(new_state.name)
+        except Exception:
+            pass
+
         # Notify Desktop UI
         _notify_ui(new_state.name.lower())
         
-        if new_state == AgentState.LISTENING:
-            if self._state != AgentState.PROCESSING:
-                self.last_engaged_time = time.time()
-            self.interrupt_flag = False
+        if new_state in (AgentState.LISTENING, AgentState.PROCESSING):
+            self.last_engaged_time = time.time()
+            if new_state == AgentState.LISTENING:
+                self.interrupt_flag = False
             
         if new_state == AgentState.SLEEPING:
             self.waiting_for_followup = False

@@ -15,20 +15,24 @@ import re
 import markdown
 from xhtml2pdf import pisa
 
-def _generate_queries(goal: str, num_queries=3):
+def _generate_queries(goal: str, num_queries=3, force_queries=False):
     """Use a fast LLM to generate diverse search queries, or ask a clarifying question."""
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         return [goal]
         
     client = Groq(api_key=api_key)
-    prompt = f"""You are a research planning assistant. The user wants to accomplish this: "{goal}".
+    if force_queries:
+        prompt = f"""You are a research planning assistant. The user wants to accomplish this: "{goal}".
+Based on all the provided information, generate {num_queries} distinct web search queries to gather comprehensive data. Return them as a valid JSON list of strings. Example: ["query 1", "query 2"]. DO NOT ask any questions."""
+    else:
+        prompt = f"""You are a research planning assistant. The user wants to accomplish this: "{goal}".
 If this goal is missing critical context required to actually start researching (like missing a budget for a trip, missing dates, or being wildly too broad), output EXACTLY ONE conversational clarifying question starting with "QUESTION: ".
 Otherwise, if you have enough context to start, generate {num_queries} distinct web search queries to gather comprehensive data. Return them as a valid JSON list of strings. Example: ["query 1", "query 2"]"""
 
     try:
         response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model=os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b"),
             messages=[{"role": "user", "content": prompt}],
             temperature=0.3
         )
@@ -67,18 +71,23 @@ def execute_deep_research(goal: str, speak_fn=None) -> str:
     
     # 1. Generate Queries or Ask Question
     current_goal = goal
+    questions_asked = 0
+    max_questions = 1
+    
+    if speak_fn: speak_fn("Analyzing your request to see if I need more details...")
+    
     while True:
         print(f"[DEEP RESEARCH] Analyzing goal for queries or questions...")
-        if speak_fn: speak_fn("Analyzing your request to see if I need more details...")
         
-        queries_or_question = _generate_queries(current_goal)
+        force_queries = (questions_asked >= max_questions)
+        queries_or_question = _generate_queries(current_goal, force_queries=force_queries)
         
         if isinstance(queries_or_question, str) and queries_or_question.startswith("QUESTION:"):
             question_text = queries_or_question.replace("QUESTION:", "").strip()
             # Pause and ask the user
             answer = BackgroundManager.request_input(question_text)
             current_goal += f"\n[User added context]: {answer}"
-            if speak_fn: speak_fn("Got it. Let me incorporate that and start searching.")
+            questions_asked += 1
         else:
             queries = queries_or_question
             break
@@ -118,7 +127,7 @@ def execute_deep_research(goal: str, speak_fn=None) -> str:
     if not api_key:
         return "I couldn't complete the deep research because the OpenRouter API key is missing."
         
-    system_prompt = """You are ORION's Deep Research Engine. 
+    system_prompt = """You are FRIDAY's Deep Research Engine. 
 You have been provided with scraped text from dozens of sources about a specific topic.
 
 YOUR TASK is to synthesize this information into a highly detailed, comprehensive research report.
@@ -130,7 +139,7 @@ CRITICAL RULES:
 - There is NO length limit. Go as deep as the topic warrants. Be extremely thorough.
 - At the VERY END of your report, you MUST add a block exactly like this:
 [SPEECH_SUMMARY]
-A highly conversational, engaging 150-word spoken summary of your findings. This is what ORION will speak out loud to the user. Speak conversationally! Use filler words ("So...", "Well...", "Interestingly,"), em-dashes, and pauses.
+A highly conversational, engaging 150-word spoken summary of your findings. This is what FRIDAY will speak out loud to the user. Speak conversationally! Use filler words ("So...", "Well...", "Interestingly,"), em-dashes, and pauses.
 [/SPEECH_SUMMARY]
 """
 

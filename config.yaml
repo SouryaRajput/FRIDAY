@@ -1,8 +1,9 @@
 system:
-  name: "ORION"
+  name: "FRIDAY"
   version: "2.0"
   wake_words:
-    - "jarvis"
+    - "friday"
+    - "hey friday"
 
 voice:
   rate: 16000
@@ -10,9 +11,9 @@ voice:
   vad_aggressiveness: 3
   frame_size: 512
   volume_threshold_rms: 400
-  auto_sleep_idle_timeout: 10
-  auto_sleep_followup_timeout: 10
-  mute_duration_after_speech: 1.0
+  auto_sleep_idle_timeout: 15
+  auto_sleep_followup_timeout: 15
+  mute_duration_after_speech: 0.25
 
 ai:
   models:
@@ -27,6 +28,11 @@ study:
   manim_quality: "low"
   cache_dir: "cache/study"
   max_workers: 2
+  scholar:
+    primary_model: "nvidia/nemotron-3.5-super-vl:free"
+    fallback_model: "nvidia/nemotron-3-ultra-550b-a55b:free"
+    scraper_model: "qwen/qwen3.8-27b"
+    output_dir: "~/Desktop/FRIDAY_Lessons"
 
 logging:
   dir: "logs"

@@ -18,10 +18,22 @@ if not GROQ_API_KEY:
     print("⚠️ WARNING: GROQ_API_KEY is not set in .env")
 
 import httpx
-# Use Groq client for absolute lowest latency with ultra-long keepalive
-http_client = httpx.Client(limits=httpx.Limits(keepalive_expiry=3600.0, max_keepalive_connections=10))
+import socket
+
+# Force IPv4 to prevent 5-second macOS IPv6 DNS timeouts
+old_getaddrinfo = socket.getaddrinfo
+def new_getaddrinfo(*args, **kwargs):
+    responses = old_getaddrinfo(*args, **kwargs)
+    return [r for r in responses if r[0] == socket.AF_INET]
+socket.getaddrinfo = new_getaddrinfo
+
+# Use Groq client for low latency with healthy keepalive
+http_client = httpx.Client(
+    limits=httpx.Limits(keepalive_expiry=120.0, max_keepalive_connections=10),
+    timeout=httpx.Timeout(15.0, connect=5.0)
+)
 groq_client = Groq(api_key=GROQ_API_KEY, http_client=http_client) if GROQ_API_KEY else None
-MODEL_NAME = "llama-3.1-8b-instant"
+MODEL_NAME = os.getenv("GROQ_MODEL", "qwen/qwen3.8-27b")
 
 # --------------------------------------------------
 # STREAMING RESPONSE (voice + web)
@@ -57,6 +69,10 @@ CRITICAL VOICE RULES (HYPER-REALISTIC ACTING):
 - Use ellipses (...) for trailing off or thinking.
 - Keep responses to 1-3 sentences MAX. Be extremely concise.
 - NEVER use markdown, bullet points, numbered lists, or headers.
+- NEVER output internal tags like <tool_call>, <think>, </think>, or XML scaffolding in your spoken response. Speak naturally and directly.
+- NEVER unpromptedly bring up old past tasks (like previous PDF downloads, past client outreach, or old scripts) or ask if you should resume them. Only answer the user's immediate current query.
+- You are fully integrated with real-time web search, system commands, local files, and email tools. NEVER say "I can't browse the live web" or "I can't send or draft emails" or claim you are in an isolated environment. If asked to draft an email, draft it immediately and note that you can dispatch it once they confirm.
+- CRITICAL FACTUAL GROUNDING: NEVER claim that a game, product, movie, or software has not released, does not exist, or has no reviews based on internal memory alone. Your internal weights have a fixed cutoff. If asked about reviews, ratings, release status, or recent events without live web data, never declare it unreleased or non-existent; state that you will check or offer to search.
 - If the topic is complex, give the key insight casually and offer to elaborate.
 """
 
@@ -78,25 +94,59 @@ CRITICAL VOICE RULES (HYPER-REALISTIC ACTING):
             model=MODEL_NAME,
             messages=messages,
             temperature=0.4,
-            max_tokens=150,
+            max_tokens=450,
             stream=True
         )
     except Exception as e:
         print("[GROQ API ERROR]", e)
-        yield "Sorry, I am having trouble connecting to Groq right now."
-        return
+        try:
+            from Core.providers import default_gateway
+            gw_resp = default_gateway.complete(tier="fast", messages=messages)
+            full_reply = gw_resp.content.strip()
+            if text and text.strip():
+                add_user_message(text)
+            if full_reply:
+                add_assistant_message(full_reply)
+            yield full_reply
+            return
+        except Exception as gw_e:
+            print("[GATEWAY FALLBACK ERROR]", gw_e)
+            yield "Sorry, I am having trouble connecting to the model service right now."
+            return
 
     full_reply = ""
 
-    for chunk in stream:
-        delta = chunk.choices[0].delta.content
-        if delta:
-            full_reply += delta
-            yield delta
+    try:
+        for chunk in stream:
+            delta = chunk.choices[0].delta.content
+            if delta:
+                full_reply += delta
+                yield delta
+    except Exception as stream_err:
+        print(f"[STREAMING ERROR] {stream_err}")
 
-    # store conversation after stream finishes
-    add_user_message(text)
-    add_assistant_message(full_reply)
+    # Fallback if streaming produced zero tokens or failed mid-stream
+    if not full_reply.strip():
+        print("[AI] Groq stream yielded empty response. Initiating gateway fallback...")
+        try:
+            from Core.providers import default_gateway
+            gw_resp = default_gateway.complete(tier="fast", messages=messages)
+            if gw_resp and gw_resp.content and gw_resp.content.strip():
+                full_reply = gw_resp.content.strip()
+                yield full_reply
+        except Exception as gw_e:
+            print(f"[GATEWAY FALLBACK ERROR] {gw_e}")
+
+    # Final guarantee: never emit empty silence
+    if not full_reply.strip():
+        full_reply = "I'm here. Could you tell me a bit more about what you'd like to do?"
+        yield full_reply
+
+    # Store conversation after stream finishes (only non-empty messages)
+    if text and text.strip():
+        add_user_message(text)
+    if full_reply and full_reply.strip():
+        add_assistant_message(full_reply)
 
 
 # --------------------------------------------------
@@ -109,7 +159,7 @@ def ai_think_and_reply(text, tool_result=None):
     context_packet = think_before_reply(text)
 
     system_prompt = f"""
-You are ORION, a personal AI voice assistant.
+You are FRIDAY, a personal AI voice assistant.
 
 SITUATIONAL AWARENESS:
 {context_packet['time_context']}
@@ -136,17 +186,17 @@ CRITICAL VOICE RULES (HYPER-REALISTIC ACTING):
 
 TOOL FORMAT:
 If a tool is needed, return ONLY this JSON:
-{{{{
+{{
  "intent": "tool",
  "tool": "search",
  "input": "query here"
-}}}}
+}}
 
 Otherwise return ONLY this JSON:
-{{{{
+{{
  "intent": "general",
  "reply": "your short spoken response"
-}}}}
+}}
 """
 
     messages = [{"role": "system", "content": system_prompt}]

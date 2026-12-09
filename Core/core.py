@@ -16,6 +16,7 @@ from Core.detect import (
 
 from memory.conversation import add_user_message, add_assistant_message
 from memory.manager import remember, formatted_memory, delete_memory
+import memory.manager as memory_mgr
 from memory.parser import parse_memory
 import memory.soft as soft
 from memory.forget import parse_forget
@@ -48,6 +49,9 @@ def think(text):
 
     if any(x in text for x in ["open", "launch"]):
         return "system"
+
+    if any(x in text for x in ["from the web", "on the web", "search the web", "search online", "check online", "where to watch", "where to stream", "where can i stream", "where can i watch"]):
+        return "web_search"
 
     if any(x in text for x in ["screen", "see", "read"]):
         return "vision"
@@ -89,6 +93,10 @@ def delegate(text: str, stream=False, is_urgent=False, mood="neutral"):
 
     if decision == "short":
         return "Yes?"
+
+    if decision == "web_search":
+        from Core.web_searcher import web_search_stream
+        return web_search_stream(text)
 
     # -------------------
     # 3. CONTEXT PREDICTION
@@ -156,35 +164,7 @@ def delegate(text: str, stream=False, is_urgent=False, mood="neutral"):
         return ai_reply_stream(text, is_urgent=is_urgent, mood=mood)
 
     # -------------------
-    # 10. PLANNING
-    # -------------------
-
-    plan = create_plan(text)
-
-    if plan.get("type") == "plan":
-
-        steps = plan.get("steps", [])
-
-        if steps:
-            start_task(text, steps)
-            return execute_plan(steps)
-
-    # -------------------
-    # 11. CONTINUE TASK
-    # -------------------
-
-    task = get_current_task()
-
-    if text in ["continue", "resume", "next"]:
-
-        if task:
-            steps = task["steps"][task["current_step"]:]
-            return execute_plan(steps)
-
-        return "There is no active task to continue"
-
-    # -------------------
-    # 12. AI THINKING
+    # 10. AI THINKING (FAST DIRECT)
     # -------------------
 
     result = ai_think_and_reply(text)
@@ -256,21 +236,21 @@ def delegate(text: str, stream=False, is_urgent=False, mood="neutral"):
         if suggestion:
             return suggestion
 
-    if is_confirmation(text) and soft.pending_memory:
+    if is_confirmation(text) and memory_mgr.pending_memory:
 
-        remember(soft.pending_memory)
-        soft.pending_memory = None
+        remember(memory_mgr.pending_memory)
+        memory_mgr.pending_memory = None
 
         reply = "Got it. I've saved that."
         add_assistant_message(reply)
         return reply
 
-    if soft.pending_memory:
+    if memory_mgr.pending_memory:
 
-        category, key, value = soft.pending_memory
+        category, key, value = memory_mgr.pending_memory
 
         remember(category, key, value)
-        soft.pending_memory = None
+        memory_mgr.pending_memory = None
 
         reply = "Got it. I'll remember that."
         add_assistant_message(reply)

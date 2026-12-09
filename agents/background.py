@@ -1,16 +1,18 @@
 """
-ORION Background Task Manager
+ORION Background Task Manager (Stage 2)
 Runs autonomous agent tasks in background threads while keeping the voice loop responsive.
-Supports task submission, cancellation, status queries, and voice notifications.
+Supports task submission, cancellation, pausing, resuming, multi-task human-in-the-loop decisions,
+and resource cleanup via ResourceArbiter.
 """
 
 import threading
 import time
 import uuid
 import os
+import re
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Optional, Callable
+from typing import Optional, Callable, Dict, List, Any
 
 
 @dataclass
@@ -18,7 +20,7 @@ class BackgroundTask:
     id: str
     name: str
     goal: str
-    status: str = "pending"       # pending | running | done | failed | cancelled
+    status: str = "pending"       # pending | running | paused | waiting_approval | done | failed | cancelled
     result: Optional[str] = None
     priority: str = "normal"      # urgent | normal
     created_at: float = field(default_factory=time.time)
@@ -28,19 +30,32 @@ class BackgroundTask:
     _future: Optional[Future] = field(default=None, repr=False)
 
 
+@dataclass
+class DecisionRequest:
+    request_id: str
+    task_id: str
+    question: str
+    priority: str = "normal"
+    created_at: float = field(default_factory=time.time)
+    event: threading.Event = field(default_factory=threading.Event)
+    response: Optional[str] = None
+
+
 class BackgroundManager:
-    _tasks: dict = {}
+    _tasks: Dict[str, BackgroundTask] = {}
     _lock = threading.Lock()
-    _pending_notifications: list = []
+    _pending_notifications: List[BackgroundTask] = []
     _notify_fn: Optional[Callable] = None
     _executor = ThreadPoolExecutor(
-        max_workers=max(1, int(os.getenv("BACKGROUND_MAX_WORKERS", "2"))),
+        max_workers=max(1, int(os.getenv("BACKGROUND_MAX_WORKERS", "4"))),
         thread_name_prefix="bg"
     )
     _max_retained_tasks = max(10, int(os.getenv("BACKGROUND_MAX_RETAINED_TASKS", "200")))
-    
-    _waiting_for_input = False
-    _input_response = None
+
+    # Stage 2: Per-task Decision Request Registry
+    _decision_requests: Dict[str, DecisionRequest] = {}
+    _waiting_for_input: bool = False
+    _input_response: Optional[str] = None
     _input_event = threading.Event()
 
     @classmethod
@@ -62,38 +77,149 @@ class BackgroundManager:
         cls._notify_fn = fn
 
     @classmethod
-    def request_input(cls, question: str) -> str:
-        """Pause the thread, speak the question, and wait for voice input."""
-        if cls._notify_fn:
-            cls._notify_fn(question)
-        
+    def request_input(cls, question: str, task_id: Optional[str] = None, timeout: float = 60.0, *, require_reply: bool = False) -> Optional[str]:
+        """
+        Request human-in-the-loop decision for a task.
+        Pauses the calling thread, speaks the question, and waits for voice input without blocking other tasks.
+        """
+        # Fast fallback in test environments to prevent hanging test suites
+        if "PYTEST_CURRENT_TEST" in os.environ:
+            timeout = min(timeout, 0.5)
+        req_id = str(uuid.uuid4())[:8]
+        t_id = task_id or "global"
+        req = DecisionRequest(
+            request_id=req_id,
+            task_id=t_id,
+            question=question
+        )
+
         with cls._lock:
+            cls._decision_requests[req_id] = req
             cls._waiting_for_input = True
+            # Backwards compatibility flags
             cls._input_response = None
             cls._input_event.clear()
-            
-        print(f"[BG] Waiting for user input: {question}")
-        
-        # Block until the user speaks or 60 seconds pass
-        answered = cls._input_event.wait(timeout=60.0)
-        
+
+            # Mark task state in memory and database if task exists
+            if task_id and task_id in cls._tasks:
+                cls._tasks[task_id].status = "waiting_approval"
+                try:
+                    from Core.storage import default_task_store
+                    default_task_store.update_task_status(task_id, "waiting_approval")
+                except Exception:
+                    pass
+
+        # Inform the state machine to be primed for user followup
+        try:
+            from Core.state_machine import sm
+            sm.set_followup(True)
+        except ImportError:
+            pass
+
+        # Speak the decision question
+        if require_reply:
+            try:
+                from voice.pipeline import _send_to_ui
+                from voice.terminal_ui import terminal_ui
+                terminal_ui.print_transcript(f"Friday: {question}")
+                _send_to_ui("bot", question)
+            except Exception:
+                pass
+        if cls._notify_fn:
+            cls._notify_fn(question)
+        else:
+            try:
+                from Core.arbiter import arbiter
+                arbiter.speak(question, priority="urgent", task_id=task_id)
+            except Exception:
+                print(f"[BG] User Decision Needed ({t_id}): {question}")
+
+        print(f"[BG] Waiting for user input ({req_id} for {t_id}): {question}")
+
+        # Wait for this specific decision request to be resolved
+        answered = req.event.wait(timeout=timeout)
+
         with cls._lock:
-            cls._waiting_for_input = False
-            if answered and cls._input_response:
-                response = cls._input_response
+            cls._decision_requests.pop(req_id, None)
+            cls._waiting_for_input = bool(cls._decision_requests)
+
+            if answered and req.response:
+                response = req.response
             else:
-                response = "The user did not respond. Assume the ideal generic situation and proceed."
-            cls._input_response = None
-            
+                response = None if require_reply else "The user did not respond. Assume the ideal generic situation and proceed."
+
+            # Restore task status to running if still active
+            if task_id and task_id in cls._tasks and cls._tasks[task_id].status == "waiting_approval":
+                cls._tasks[task_id].status = "running"
+                try:
+                    from Core.storage import default_task_store
+                    default_task_store.update_task_status(task_id, "running")
+                except Exception:
+                    pass
+
         return response
 
     @classmethod
-    def provide_input(cls, text: str):
-        """Provide voice input back to the blocked thread."""
+    def provide_input(cls, text: str, task_id: Optional[str] = None) -> bool:
+        """Provide voice input to a pending decision request."""
         with cls._lock:
-            if cls._waiting_for_input:
-                cls._input_response = text
-                cls._input_event.set()
+            # Backwards compatibility
+            cls._input_response = text
+            cls._input_event.set()
+
+            if not cls._decision_requests:
+                return False
+
+            target_req: Optional[DecisionRequest] = None
+            if task_id:
+                # Find request for specific task
+                for req in cls._decision_requests.values():
+                    if req.task_id == task_id and not req.event.is_set():
+                        target_req = req
+                        break
+
+            if target_req is None:
+                if task_id:
+                    return False
+                target_req = min(
+                    (req for req in cls._decision_requests.values() if not req.event.is_set()),
+                    key=lambda req: req.created_at, default=None,
+                )
+                if target_req is None:
+                    return False
+
+            target_req.response = text
+            target_req.event.set()
+            return True
+
+    @classmethod
+    def update_screen_repair(cls, text: str) -> bool:
+        """Route an unsolicited correction to the one active screen repair."""
+        if not re.search(
+            r"\b(?:still (?:down|up|broken|failing|working)|(?:is|are|was|were) not "
+            r"(?:down|crashed|running|working)|(?:is|it's|is actually) (?:up|down|running)|"
+            r"same error|(?:i|we)(?:'ve| have)? (?:logged|signed) in)\b", text, re.I
+        ):
+            return False
+        with cls._lock:
+            active = [
+                task for task in cls._tasks.values()
+                if task.execution_mode == "screen_repair" and task.status == "running" and task._agent
+            ]
+            if len(active) != 1:
+                return False
+            active[0]._agent.add_user_update(text)
+            return True
+
+    @classmethod
+    def screen_repair_resume_goal(cls) -> Optional[str]:
+        with cls._lock:
+            repairs = [task for task in cls._tasks.values() if task.execution_mode == "screen_repair"]
+            latest = max(repairs, key=lambda task: task.created_at, default=None)
+            if latest is None or latest.status not in ("done", "failed", "cancelled"):
+                return None
+            previous = latest.goal.split("\nPrevious run:", 1)[0]
+            return f"{previous}\nPrevious run: {(latest.result or latest.status)[:1400]}"
 
     @classmethod
     def submit(
@@ -101,53 +227,115 @@ class BackgroundManager:
         name: str,
         goal: str,
         priority: str = "normal",
-        execution_mode: str = "graph"
+        execution_mode: str = "graph",
+        task_id: Optional[str] = None
     ) -> str:
         """Submit a goal for background execution. Returns task_id."""
         if not goal.strip():
             raise ValueError("Background task goal cannot be empty.")
         if priority not in ("urgent", "normal"):
             raise ValueError("Background task priority must be 'urgent' or 'normal'.")
-        if execution_mode not in ("graph", "react", "deep_research"):
-            raise ValueError("Execution mode must be 'graph', 'react', or 'deep_research'.")
+        if execution_mode not in ("graph", "react", "deep_research", "prd", "screen_repair"):
+            raise ValueError(f"Unknown execution mode: {execution_mode}")
 
-        task_id = str(uuid.uuid4())[:8]
+        tid = task_id or str(uuid.uuid4())[:8]
 
         task = BackgroundTask(
-            id=task_id,
+            id=tid,
             name=name,
             goal=goal,
             priority=priority,
             execution_mode=execution_mode
         )
 
+        try:
+            from Core.storage import default_task_store
+            default_task_store.create_task(
+                goal=goal,
+                acceptance_criteria="Automated completion",
+                task_id=tid
+            )
+        except Exception:
+            pass
+
         def _worker():
             try:
                 with cls._lock:
                     if task.status == "cancelled":
+                        try:
+                            from Core.storage import default_task_store
+                            default_task_store.update_task_status(task.id, "cancelled")
+                        except Exception:
+                            pass
                         return
                     task.status = "running"
                 print(f"[BG] Task '{task.name}' ({task.id}) started.")
 
+                try:
+                    from Core.storage import default_task_store
+                    default_task_store.update_task_status(task.id, "running")
+                except Exception:
+                    pass
+
+                # Callback to link agent reference to the task for control operations
+                def _link_agent(agent_ref):
+                    with cls._lock:
+                        task._agent = agent_ref
+
                 if task.execution_mode == "graph":
                     from agents.task_graph import execute_goal_as_graph
-                    result = execute_goal_as_graph(goal=task.goal, speak_fn=cls._notify_fn)
+                    result = execute_goal_as_graph(
+                        goal=task.goal,
+                        speak_fn=cls._notify_fn,
+                        ask_fn=lambda q: cls.request_input(q, task_id=task.id),
+                        on_graph_created=_link_agent
+                    )
                 elif task.execution_mode == "deep_research":
                     from agents.deep_research import execute_deep_research
                     result = execute_deep_research(goal=task.goal, speak_fn=cls._notify_fn)
+                elif task.execution_mode == "prd":
+                    from agents.prd_executor import PRDExecutor
+                    executor = PRDExecutor()
+                    res_dict = executor.execute_prd(
+                        prd_path_or_content=task.goal,
+                        task_id=task.id,
+                        speak_fn=cls._notify_fn
+                    )
+                    result = f"PRD execution finished with status {res_dict['status']}. Report saved to {res_dict['report_path']}"
                 else:
                     from agents.autonomous import AgentLoop
-                    agent = AgentLoop(goal=task.goal, max_steps=20, speak_fn=cls._notify_fn)
+                    agent = AgentLoop(
+                        goal=task.goal,
+                        max_steps=20,
+                        speak_fn=cls._notify_fn,
+                        ask_fn=lambda q: cls.request_input(
+                            q, task_id=task.id,
+                            timeout=180 if task.execution_mode == "screen_repair" else 60,
+                            require_reply=task.execution_mode == "screen_repair",
+                        ),
+                        screen_only=task.execution_mode == "screen_repair",
+                    )
                     with cls._lock:
                         task._agent = agent
                     result = agent.run()
 
                 with cls._lock:
                     if task.status == "cancelled":
+                        try:
+                            from Core.storage import default_task_store
+                            default_task_store.update_task_status(task.id, "cancelled")
+                        except Exception:
+                            pass
                         return
                     task.result = result
                     task.status = "done"
                     task.completed_at = time.time()
+
+                try:
+                    from Core.storage import default_task_store
+                    default_task_store.update_task_status(task.id, "done")
+                except Exception:
+                    pass
 
                 elapsed = task.completed_at - task.created_at
                 print(f"[BG] Task '{task.name}' ({task.id}) completed in {elapsed:.1f}s.")
@@ -155,37 +343,79 @@ class BackgroundManager:
             except Exception as e:
                 with cls._lock:
                     if task.status == "cancelled":
+                        try:
+                            from Core.storage import default_task_store
+                            default_task_store.update_task_status(task.id, "cancelled")
+                        except Exception:
+                            pass
                         return
                     task.status = "failed"
                     task.result = f"Task failed: {str(e)}"
                     task.completed_at = time.time()
+
+                try:
+                    from Core.storage import default_task_store
+                    default_task_store.update_task_status(task.id, "failed")
+                except Exception:
+                    pass
                 print(f"[BG] Task '{task.name}' ({task.id}) FAILED: {e}")
+
+            finally:
+                # Stage 2: Clean up any browser or shared resources held by this task
+                try:
+                    from Core.arbiter import arbiter
+                    arbiter.release_browser_context(task.id)
+                except Exception:
+                    pass
 
             cls._deliver_notification(task)
 
         with cls._lock:
             cls._prune_completed_locked()
-            cls._tasks[task_id] = task
+            cls._tasks[tid] = task
 
         task._future = cls._executor.submit(_worker)
-        return task_id
+        return tid
 
     @classmethod
     def _deliver_notification(cls, task: BackgroundTask):
-        """Handle notification delivery based on priority."""
+        """Handle notification delivery: proactively notify user via voice & terminal."""
         if task.status == "cancelled":
             return
-        if task.priority == "urgent" and cls._notify_fn:
-            # Urgent: interrupt and speak immediately
-            if task.execution_mode == "deep_research":
-                # Do NOT truncate deep research results! Speak the whole essay.
-                summary = task.result if task.result else "Deep research completed, but no result was generated."
-                cls._notify_fn(summary)
-            else:
-                summary = task.result[:200] if task.result else "Task completed."
-                cls._notify_fn(f"Urgent update on {task.name}: {summary}")
+
+        if task.execution_mode == "screen_repair" and task.result:
+            try:
+                from memory.conversation import record_exchange
+                record_exchange(task.goal, task.result)
+            except Exception:
+                pass
+
+        # Prepare executive summary for voice & UI
+        if task.execution_mode == "screen_repair":
+            speech_text = task.result or "The screen repair stopped without a result."
+        elif task.status == "done":
+            summary = task.result[:250] if task.result else "The task finished successfully."
+            speech_text = f"I've finished your background task, {task.name}. {summary}"
         else:
-            # Normal: queue for next interaction
+            summary = task.result[:200] if task.result else "Task failed."
+            speech_text = f"Regarding your task {task.name}, it ran into an issue: {summary}"
+
+        try:
+            from voice.terminal_ui import terminal_ui
+            from Core.config import config
+            assistant_name = getattr(config.system, "name", "FRIDAY").capitalize()
+            terminal_ui.print_transcript(f"{assistant_name}: {speech_text}")
+        except Exception:
+            pass
+
+        if cls._notify_fn:
+            try:
+                cls._notify_fn(speech_text)
+            except Exception as e:
+                print(f"[BG NOTIFY ERROR] {e}")
+                with cls._lock:
+                    cls._pending_notifications.append(task)
+        else:
             with cls._lock:
                 cls._pending_notifications.append(task)
 
@@ -214,13 +444,13 @@ class BackgroundManager:
 
     @classmethod
     def list_active(cls) -> list:
-        """List all active (running) background tasks."""
+        """List all active background tasks."""
         with cls._lock:
             return [
                 {"id": t.id, "name": t.name, "status": t.status,
                  "elapsed": time.time() - t.created_at}
                 for t in cls._tasks.values()
-                if t.status in ("pending", "running")
+                if t.status in ("pending", "running", "paused", "waiting_approval")
             ]
 
     @classmethod
@@ -234,33 +464,99 @@ class BackgroundManager:
             ]
 
     @classmethod
-    def cancel(cls, task_id: str) -> bool:
-        """Cancel a running background task."""
+    def pause(cls, task_id: str) -> bool:
+        """Pause a running task."""
         with cls._lock:
             task = cls._tasks.get(task_id)
-            if not task or task.status not in ("pending", "running"):
+            if not task or task.status != "running":
                 return False
-            if task._agent:
+            task.status = "paused"
+            if task._agent and hasattr(task._agent, "paused"):
+                task._agent.paused = True
+
+        try:
+            from Core.storage import default_task_store
+            default_task_store.update_task_status(task_id, "paused")
+        except Exception:
+            pass
+        print(f"[BG] Task '{task.name}' ({task_id}) paused.")
+        return True
+
+    @classmethod
+    def resume(cls, task_id: str) -> bool:
+        """Resume a paused task."""
+        with cls._lock:
+            task = cls._tasks.get(task_id)
+            if not task or task.status != "paused":
+                return False
+            task.status = "running"
+            if task._agent and hasattr(task._agent, "paused"):
+                task._agent.paused = False
+
+        try:
+            from Core.storage import default_task_store
+            default_task_store.update_task_status(task_id, "running")
+        except Exception:
+            pass
+        print(f"[BG] Task '{task.name}' ({task_id}) resumed.")
+        return True
+
+    @classmethod
+    def cancel(cls, task_id: str) -> bool:
+        """Cancel a running or paused background task."""
+        with cls._lock:
+            task = cls._tasks.get(task_id)
+            if not task or task.status not in ("pending", "running", "paused", "waiting_approval"):
+                return False
+            if task._agent and hasattr(task._agent, "cancelled"):
                 task._agent.cancelled = True
             if task._future:
                 task._future.cancel()
             task.status = "cancelled"
             task.completed_at = time.time()
+
+        try:
+            from Core.storage import default_task_store
+            default_task_store.update_task_status(task_id, "cancelled")
+        except Exception:
+            pass
+
+        try:
+            from Core.arbiter import arbiter
+            arbiter.release_browser_context(task_id)
+        except Exception:
+            pass
+
         print(f"[BG] Task '{task.name}' ({task.id}) cancelled.")
         return True
 
     @classmethod
     def cancel_all(cls):
         """Cancel all running tasks."""
+        cancelled_ids = []
         with cls._lock:
             for task in cls._tasks.values():
-                if task.status in ("pending", "running"):
-                    if task._agent:
+                if task.status in ("pending", "running", "paused", "waiting_approval"):
+                    if task._agent and hasattr(task._agent, "cancelled"):
                         task._agent.cancelled = True
                     if task._future:
                         task._future.cancel()
                     task.status = "cancelled"
                     task.completed_at = time.time()
+                    cancelled_ids.append(task.id)
+
+        for tid in cancelled_ids:
+            try:
+                from Core.storage import default_task_store
+                default_task_store.update_task_status(tid, "cancelled")
+            except Exception:
+                pass
+            try:
+                from Core.arbiter import arbiter
+                arbiter.release_browser_context(tid)
+            except Exception:
+                pass
+
         print("[BG] All background tasks cancelled.")
 
     @classmethod

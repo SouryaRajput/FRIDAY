@@ -3,11 +3,16 @@ from pathlib import Path
 import subprocess
 import asyncio
 import os
+import sys
 import time
 import queue
 import threading
+from tempfile import NamedTemporaryFile
+from concurrent.futures import ThreadPoolExecutor
 
 import voice.state as state
+from voice import kitten_tts
+from voice.speech_text import verbalize_quantities
 from Core.state_machine import sm, AgentState
 from dotenv import load_dotenv
 import io
@@ -16,11 +21,27 @@ load_dotenv()
 
 # -----------------------
 # TTS ENGINE TOGGLE
-# Set in .env: TTS_ENGINE=elevenlabs, edge, or kokoro
+# Set in .env: TTS_ENGINE=kitten, elevenlabs, deepgram, gemini, or cartesia
 # -----------------------
 
-TTS_ENGINE = os.getenv("TTS_ENGINE", "kokoro").strip().lower()
+TTS_ENGINE = os.getenv("TTS_ENGINE", "kitten").strip().lower()
+KITTEN_TTS_VOICE = os.getenv("KITTEN_TTS_VOICE", "").strip() or kitten_tts.DEFAULT_VOICE
 print(f"🔊 TTS Engine: {TTS_ENGINE.upper()}")
+
+# Suppress noisy ALSA C-level error handler spam on Linux
+if sys.platform.startswith("linux"):
+    try:
+        from ctypes import CFUNCTYPE, c_char_p, c_int, cdll
+        _c_error_handler = CFUNCTYPE(None, c_char_p, c_int, c_char_p, c_int, c_char_p)(lambda *args: None)
+        for _lib in ("libasound.so.2", "libasound.so"):
+            try:
+                _asound = cdll.LoadLibrary(_lib)
+                _asound.snd_lib_error_set_handler(_c_error_handler)
+                break
+            except Exception:
+                pass
+    except Exception:
+        pass
 
 import pyaudio
 global_pa = pyaudio.PyAudio()
@@ -35,6 +56,8 @@ global_pa = pyaudio.PyAudio()
 audio_queue = queue.Queue()
 active_tts_tasks = 0
 tts_lock = threading.Lock()
+_kitten_submit_lock = threading.Lock()
+_kitten_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kitten-tts")
 
 CACHE_DIR = Path("voice/cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -64,8 +87,19 @@ def audio_player():
 
         # Check interrupt before playing
         if sm.interrupt_flag:
+            with audio_queue.mutex:
+                audio_queue.queue.clear()
             audio_queue.task_done()
+            state.AUDIO_IS_PLAYING = False
+            state.MIC_MUTED = False
+            state.SPEAKING = False
+            state.INTERRUPT_LISTENING = False
+            state.LAST_SPOKEN_TIME = time.time()
             continue
+
+        state.AUDIO_IS_PLAYING = True
+        if sm.current != AgentState.SPEAKING:
+            sm.transition(AgentState.SPEAKING)
 
         try:
             # For MP3, fallback to ffplay
@@ -78,6 +112,7 @@ def audio_player():
                     stderr=subprocess.DEVNULL
                 )
 
+                has_data = False
                 while True:
                     if sm.interrupt_flag:
                         break
@@ -85,6 +120,7 @@ def audio_player():
                     if chunk is None:  # EOF
                         break
                     try:
+                        has_data = True
                         process.stdin.write(chunk)
                         process.stdin.flush()
                         from Core.latency import tracker
@@ -96,6 +132,9 @@ def audio_player():
                     process.stdin.close()
                 except Exception:
                     pass
+
+                if not has_data:
+                    process.terminate()
 
                 while process.poll() is None:
                     if sm.interrupt_flag:
@@ -119,14 +158,12 @@ def audio_player():
                     if raw_stream is not None:
                         raw_stream.stop_stream()
                         raw_stream.close()
-                    # Open stream with a massive internal PortAudio buffer (4096 frames = ~170ms)
-                    # This shifts all buffer responsibility to the C layer, preventing any
-                    # Python loop overhead starvation/cracking, without penalizing TTFA!
+                    # Match Kitten’s 40 ms PCM blocks to the device buffer.
                     raw_stream = global_pa.open(format=pa_format,
                                                 channels=1,
                                                 rate=24000,
                                                 output=True,
-                                                frames_per_buffer=4096)
+                                                frames_per_buffer=960 if format_flag == "f32le" else 4096)
                     raw_stream_format = pa_format
                                  
                 first_chunk = True
@@ -136,6 +173,12 @@ def audio_player():
                     if sm.interrupt_flag:
                         with audio_queue.mutex:
                             audio_queue.queue.clear()
+                        try:
+                            if raw_stream is not None:
+                                raw_stream.stop_stream()
+                                raw_stream.start_stream()
+                        except Exception:
+                            pass
                         break
                     
                     chunk = byte_stream.get()
@@ -151,10 +194,11 @@ def audio_player():
                     audio_buffer += chunk
                     
                     # Write all available aligned data immediately.
-                    # Because PortAudio internally buffers 4096 frames, we can feed it instantly
-                    # and the C-driver will handle the smoothing, granting flawless 0-latency playback.
                     aligned_len = len(audio_buffer) - (len(audio_buffer) % bytes_per_sample)
                     if aligned_len > 0:
+                        if first_chunk:
+                            from Core.latency import tracker
+                            tracker.mark_checkpoint_once("First PCM Ready for Playback")
                         raw_stream.write(audio_buffer[:aligned_len],
                                          exception_on_underflow=False)
                         audio_buffer = audio_buffer[aligned_len:]
@@ -180,20 +224,26 @@ def audio_player():
 
         audio_queue.task_done()
 
-        if audio_queue.empty():
-            with tts_lock:
-                tasks_active = active_tts_tasks > 0
+        with tts_lock:
+            tasks_active = active_tts_tasks > 0
 
-            if not tasks_active and not sm.pipeline_active:
-                if sm.current == AgentState.SPEAKING:
-                    if getattr(sm, "handoff_to_sleep", False):
-                        sm.transition(AgentState.SLEEPING)
-                        sm.handoff_to_sleep = False
-                    else:
-                        sm.transition(AgentState.LISTENING)
-            
-            # Always update LAST_SPOKEN_TIME so the 1.0s room echo buffer applies
+        if audio_queue.empty() and not tasks_active:
+            # Brief cooldown to allow hardware soundcard ring buffer to drain
+            time.sleep(0.12)
+            state.AUDIO_IS_PLAYING = False
+            state.MIC_MUTED = False
+            state.SPEAKING = False
+            state.INTERRUPT_LISTENING = False
             state.LAST_SPOKEN_TIME = time.time()
+
+            if not sm.pipeline_active and sm.current == AgentState.SPEAKING:
+                if getattr(sm, "handoff_to_sleep", False):
+                    sm.transition(AgentState.SLEEPING)
+                    sm.handoff_to_sleep = False
+                elif getattr(sm, "waiting_for_followup", False):
+                    sm.transition(AgentState.LISTENING)
+                else:
+                    sm.transition(AgentState.LISTENING)
 
 # 🚀 START PLAYER THREAD
 threading.Thread(target=audio_player, daemon=True).start()
@@ -424,6 +474,7 @@ import uuid
 
 cartesia_ws = None
 cartesia_ws_lock = threading.Lock()
+cartesia_ws_ready = threading.Event()
 cartesia_send_lock = threading.Lock()
 cartesia_streams_lock = threading.Lock()
 cartesia_synthesis_semaphore = threading.Semaphore(1)
@@ -439,13 +490,10 @@ def _close_cartesia_streams():
 
 def cartesia_ws_listener():
     global cartesia_ws
-    ws = None
     while True:
-        if cartesia_ws is None:
-            time.sleep(0.1)
-            continue
+        cartesia_ws_ready.wait()
+        ws = cartesia_ws
         try:
-            ws = cartesia_ws
             msg = ws.recv()
             if not msg:
                 continue
@@ -468,13 +516,13 @@ def cartesia_ws_listener():
                 print(f"[CARTESIA TTS ERROR] {resp.get('message', 'Unknown error')}")
                 q.put(None)
             elif resp.get("type") == "done":
-                q.put(None)
+                q.put(b"")
         except Exception:
             with cartesia_ws_lock:
                 if cartesia_ws is ws:
                     cartesia_ws = None
+                    cartesia_ws_ready.clear()
                     _close_cartesia_streams()
-            time.sleep(0.5)
 
 threading.Thread(target=cartesia_ws_listener, daemon=True).start()
 
@@ -498,81 +546,165 @@ def _ensure_cartesia_ws():
                 # The socket stays open between utterances. A receive timeout
                 # would tear it down during ordinary pauses in conversation.
                 cartesia_ws.settimeout(None)
+                cartesia_ws_ready.set()
             except Exception:
                 cartesia_ws = None
+                cartesia_ws_ready.clear()
     return cartesia_ws
 
-# Pre-warm connection in background
-threading.Thread(target=_ensure_cartesia_ws, daemon=True).start()
+def _warm_kitten_tts():
+    try:
+        kitten_tts.warm_up(KITTEN_TTS_VOICE)
+    except Exception as error:
+        print(f"[KITTEN TTS ERROR] Warm-up failed: {error}")
 
-def _run_cartesia_tts(text, byte_stream, cache_file):
-    API_KEY = os.getenv("CARTESIA_API_KEY")
-    if not API_KEY:
+
+if TTS_ENGINE == "cartesia":
+    threading.Thread(target=_ensure_cartesia_ws, daemon=True).start()
+elif TTS_ENGINE == "kitten":
+    threading.Thread(target=_warm_kitten_tts, daemon=True, name="kitten-warmup").start()
+
+def _run_cartesia_tts(text, byte_stream, cache_file, stream_id, continuations):
+    if not os.getenv("CARTESIA_API_KEY"):
         print("[TTS] No Cartesia API Key configured.")
-        byte_stream.put(None)
         return
 
     with cartesia_synthesis_semaphore:
+        if stream_id != state.CURRENT_STREAM_ID or sm.interrupt_flag:
+            return
         ws = _ensure_cartesia_ws()
         if not ws:
-            byte_stream.put(None)
             return
 
         ctx_id = str(uuid.uuid4())
         local_q = queue.Queue()
         with cartesia_streams_lock:
+            if stream_id != state.CURRENT_STREAM_ID or sm.interrupt_flag:
+                return
             cartesia_streams[ctx_id] = local_q
 
         payload = {
             "model_id": "sonic-3.5",
-            "transcript": text,
-            "voice": {"mode": "id", "id": "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4"}, # Skylar
+            "voice": {"mode": "id", "id": "db6b0ed5-d5d3-463d-ae85-518a07d3c2b4"},  # Skylar
             "output_format": {"container": "raw", "encoding": "pcm_s16le", "sample_rate": 24000},
             "language": "en",
             "context_id": ctx_id,
-            "continue": False
         }
+        finished = threading.Event()
 
-        try:
+        def send(transcript, more):
             with cartesia_send_lock:
-                ws.send(json.dumps(payload))
+                if finished.is_set() or sm.interrupt_flag or stream_id != state.CURRENT_STREAM_ID:
+                    return False
+                ws.send(json.dumps({**payload, "transcript": transcript, "continue": more}))
+                return True
 
-            full_audio = b""
-            while True:
-                if sm.interrupt_flag:
-                    with cartesia_send_lock:
-                        ws.send(json.dumps({"context_id": ctx_id, "cancel": True}))
-                    break
+        def send_continuations():
+            try:
+                while not finished.is_set():
+                    try:
+                        part = continuations.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+                    if not send(part or "", part is not None) or part is None:
+                        return
+            except Exception as error:
+                print(f"[CARTESIA TTS ERROR] {error}")
+                local_q.put(None)
 
-                chunk = local_q.get()
-                if chunk is None:
-                    break
+        full_audio = bytearray() if cache_file is not None else None
+        complete = False
+        try:
+            streaming = continuations is not None
+            if streaming:
+                # Start with the opening phrase as soon as it arrives.
+                payload["max_buffer_delay_ms"] = 0
+            if not send(text + " " if streaming else text, streaming):
+                return
+            if streaming:
+                threading.Thread(target=send_continuations, daemon=True).start()
 
-                byte_stream.put(chunk)
-                full_audio += chunk
-
-            byte_stream.put(None)
-
-            if not sm.interrupt_flag and full_audio:
+            while stream_id == state.CURRENT_STREAM_ID and not sm.interrupt_flag:
                 try:
-                    with open(cache_file, "wb") as f:
-                        f.write(full_audio)
-                except Exception:
-                    pass
-        except Exception as e:
-            print(f"[CARTESIA TTS ERROR] {e}")
-            byte_stream.put(None)
+                    chunk = local_q.get(timeout=15)
+                except queue.Empty:
+                    print("[CARTESIA TTS ERROR] Timed out waiting for audio.")
+                    break
+                if not chunk:
+                    complete = chunk == b""
+                    break
+                byte_stream.put(chunk)
+                if full_audio is not None:
+                    full_audio.extend(chunk)
+
+            if complete and full_audio and stream_id == state.CURRENT_STREAM_ID and not sm.interrupt_flag:
+                cache_file.write_bytes(full_audio)
+        except Exception as error:
+            print(f"[CARTESIA TTS ERROR] {error}")
         finally:
+            finished.set()
+            if not complete:
+                with cartesia_send_lock:
+                    try:
+                        ws.send(json.dumps({"context_id": ctx_id, "cancel": True}))
+                    except Exception:
+                        pass
             with cartesia_streams_lock:
                 cartesia_streams.pop(ctx_id, None)
 
 
 # ============================================================
-# MAIN TTS FUNCTION (NON-BLOCKING)
+# MAIN TTS FUNCTION & EMERGENCY STOP
 # ============================================================
 
-def speak_audio(text, pause_ms=0):
+def _run_kitten_tts(text, byte_stream, cache_file, stream_id):
+    def cancelled():
+        return sm.interrupt_flag or stream_id != state.CURRENT_STREAM_ID
 
+    audio = bytearray() if cache_file is not None else None
+    for chunk in kitten_tts.pcm_chunks(text, KITTEN_TTS_VOICE, cancelled):
+        byte_stream.put(chunk)
+        if audio is not None:
+            audio.extend(chunk)
+
+    if audio and not cancelled():
+        temporary = NamedTemporaryFile(dir=cache_file.parent, delete=False)
+        path = Path(temporary.name)
+        try:
+            with temporary:
+                temporary.write(audio)
+            path.replace(cache_file)
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def stop_speaking():
+    """Immediately halts any active speech synthesis and audio playback."""
+    sm.trigger_interrupt()
+    state.CURRENT_STREAM_ID += 1
+    state.AUDIO_IS_PLAYING = False
+    state.SPEAKING = False
+    state.MIC_MUTED = False
+    state.INTERRUPT_LISTENING = False
+
+    try:
+        from voice.pipeline import speech_queue
+        with speech_queue.mutex:
+            speech_queue.unfinished_tasks -= len(speech_queue.queue)
+            speech_queue.queue.clear()
+            if not speech_queue.unfinished_tasks:
+                speech_queue.all_tasks_done.notify_all()
+    except Exception:
+        pass
+
+    with audio_queue.mutex:
+        audio_queue.queue.clear()
+
+    _close_cartesia_streams()
+
+
+def speak_audio(text, pause_ms=0, *, continuations=None):
+    text = verbalize_quantities(text)
     if not text.strip():
         return
 
@@ -587,82 +719,94 @@ def speak_audio(text, pause_ms=0):
     with tts_lock:
         active_tts_tasks += 1
 
+    if TTS_ENGINE == "deepgram":
+        engine_tag = "deepgram_mp3"
+        format_flag = "mp3"
+    elif TTS_ENGINE == "elevenlabs":
+        engine_tag = "elevenlabs_pcm24"
+        format_flag = "s16le_24000"
+    elif TTS_ENGINE == "gemini":
+        engine_tag = "gemini_pcm24"
+        format_flag = "s16le_24000"
+    elif TTS_ENGINE == "cartesia":
+        engine_tag = "cartesia_sonic35_pcm24"
+        format_flag = "s16le_24000"
+    elif TTS_ENGINE == "kitten":
+        engine_tag = f"{kitten_tts.MODEL_ID}_int8_{KITTEN_TTS_VOICE.casefold()}"
+        format_flag = "f32le"
+    else:
+        engine_tag = TTS_ENGINE
+        format_flag = "mp3"
+
+    cache_file = None
+    if continuations is None:
+        key_hash = hashlib.md5(f"{text}_{engine_tag}".encode()).hexdigest()
+        cache_file = CACHE_DIR / f"{key_hash}.{format_flag}"
+
+    # Reserve the playback position before synthesis workers start.
+    byte_stream = queue.Queue()
+    playback = (byte_stream, pause_ms, cache_file, format_flag)
+
     def tts_worker():
         global active_tts_tasks
         try:
+            if stream_id != state.CURRENT_STREAM_ID or sm.interrupt_flag:
+                byte_stream.put(None)
+                return
 
-            # -----------------------
-            # CACHE CHECK
-            # -----------------------
-
-            if TTS_ENGINE == "deepgram":
-                engine_tag = "deepgram_mp3"
-                format_flag = "mp3"
-            elif TTS_ENGINE == "elevenlabs":
-                engine_tag = "elevenlabs_pcm24"
-                format_flag = "s16le_24000"
-            elif TTS_ENGINE == "gemini":
-                engine_tag = "gemini_pcm24"
-                format_flag = "s16le_24000"
-            elif TTS_ENGINE == "cartesia":
-                engine_tag = "cartesia_sonic35_pcm24"
-                format_flag = "s16le_24000"
-            else:
-                engine_tag = TTS_ENGINE
-                format_flag = "mp3"
-            key_hash = hashlib.md5(f"{text}_{engine_tag}".encode()).hexdigest()
-            
-            cache_file = CACHE_DIR / f"{key_hash}.{format_flag}"
-
-            if cache_file.exists():
-                if stream_id != state.CURRENT_STREAM_ID:
-                    return
-
-                with open(cache_file, "rb") as f:
-                    data = f.read()
-
-                byte_stream = queue.Queue()
-                audio_queue.put((byte_stream, pause_ms, cache_file, format_flag))
-
+            if cache_file is not None and cache_file.exists():
+                data = cache_file.read_bytes()
                 chunk_size = 4096
                 for i in range(0, len(data), chunk_size):
                     byte_stream.put(data[i:i+chunk_size])
                 byte_stream.put(None)
                 return
 
-            # -----------------------
-            # GENERATE AUDIO
-            # -----------------------
-
-            byte_stream = queue.Queue()
-            audio_queue.put((byte_stream, pause_ms, cache_file, format_flag))
-
             if TTS_ENGINE == "elevenlabs":
                 _run_elevenlabs_tts(text, byte_stream, cache_file)
             elif TTS_ENGINE == "gemini":
                 _run_gemini_tts(text, byte_stream, cache_file)
             elif TTS_ENGINE == "cartesia":
-                _run_cartesia_tts(text, byte_stream, cache_file)
+                try:
+                    _run_cartesia_tts(text, byte_stream, cache_file, stream_id, continuations)
+                finally:
+                    byte_stream.put(None)
+            elif TTS_ENGINE == "kitten":
+                _run_kitten_tts(text, byte_stream, cache_file, stream_id)
+                byte_stream.put(None)
             else:
                 _run_deepgram_tts(text, byte_stream, cache_file)
 
         except Exception as e:
             print("[TTS WORKER ERROR]", e)
+            byte_stream.put(None)
 
         finally:
             with tts_lock:
                 active_tts_tasks -= 1
 
-            if active_tts_tasks == 0 and audio_queue.empty() and not sm.pipeline_active:
+            if active_tts_tasks == 0 and audio_queue.empty() and not getattr(state, "AUDIO_IS_PLAYING", False):
+                state.MIC_MUTED = False
+                state.SPEAKING = False
+                state.INTERRUPT_LISTENING = False
                 if sm.current == AgentState.SPEAKING:
                     if getattr(sm, "handoff_to_sleep", False):
                         sm.transition(AgentState.SLEEPING)
                         sm.handoff_to_sleep = False
-                    else:
+                    elif getattr(sm, "waiting_for_followup", False):
                         sm.transition(AgentState.LISTENING)
-            
-            # Always update LAST_SPOKEN_TIME so the 1.0s room echo buffer applies
-            state.LAST_SPOKEN_TIME = time.time()
+                    elif not getattr(sm, "pipeline_active", False):
+                        sm.transition(AgentState.LISTENING)
+                state.LAST_SPOKEN_TIME = time.time()
 
-    # 🚀 RUN TTS IN PARALLEL
-    threading.Thread(target=tts_worker, daemon=True).start()
+    from Core.latency import tracker
+    tracker.mark_checkpoint_once("First TTS Submit")
+    if TTS_ENGINE == "kitten":
+        # Playback and synthesis must agree on order. A later sentence must
+        # never take the model lock while the player waits for the opening.
+        with _kitten_submit_lock:
+            audio_queue.put(playback)
+            _kitten_worker.submit(tts_worker)
+    else:
+        audio_queue.put(playback)
+        threading.Thread(target=tts_worker, daemon=True).start()

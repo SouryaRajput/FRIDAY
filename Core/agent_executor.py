@@ -1,5 +1,5 @@
 """
-Dynamic Agent Executor — Gives ORION the ability to perform actions 
+Dynamic Agent Executor — Gives FRIDAY the ability to perform actions 
 that are NOT hardcoded, by generating and executing shell commands or 
 Python snippets via LLM reasoning.
 
@@ -30,7 +30,7 @@ SAFE_PREFIXES = (
 )
 SHELL_CONTROL_TOKENS = (";", "&&", "||", "|", "`", "$(", "\n", "\r", ">", "<")
 
-AGENT_SYSTEM_PROMPT = """You are ORION's action planner. The user has asked you to perform a real-world task on their macOS computer.
+AGENT_SYSTEM_PROMPT = """You are FRIDAY's action planner. The user has asked you to perform a real-world task on their computer.
 
 Your job is to:
 1. Break the task into concrete executable steps.
@@ -81,11 +81,33 @@ def plan_action(user_request: str) -> Optional[dict]:
     Ask the LLM to generate an action plan for a user request.
     Returns a dict with steps, or None on failure.
     """
+    try:
+        from Core.providers import default_gateway
+        resp = default_gateway.complete(
+            tier="complex",
+            messages=[
+                {"role": "system", "content": AGENT_SYSTEM_PROMPT},
+                {"role": "user", "content": user_request},
+            ],
+            temperature=0.1
+        )
+        if resp and resp.content:
+            raw_text = resp.content.strip()
+            raw_text = re.sub(r'^```json\s*', '', raw_text)
+            raw_text = re.sub(r'^```\s*', '', raw_text)
+            raw_text = re.sub(r'```$', '', raw_text).strip()
+            match = re.search(r'\{[\s\S]*\}', raw_text)
+            if match:
+                return json.loads(match.group())
+    except Exception as ge:
+        log.warning(f"Gateway planning fallback: {ge}")
+
     if not OPENROUTER_API_KEY:
         log.error("No OPENROUTER_API_KEY set.")
         return None
 
     try:
+        free_model = os.getenv("OPENROUTER_FREE_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
         response = requests.post(
             "https://openrouter.ai/api/v1/chat/completions",
             headers={
@@ -93,21 +115,24 @@ def plan_action(user_request: str) -> Optional[dict]:
                 "Content-Type": "application/json",
             },
             json={
-                "model": MODEL_NAME,
+                "model": free_model,
                 "messages": [
                     {"role": "system", "content": AGENT_SYSTEM_PROMPT},
                     {"role": "user", "content": user_request},
                 ],
                 "temperature": 0.1,
                 "max_tokens": 1500,
-                "response_format": {"type": "json_object"},
             },
             timeout=15,
         )
         response.raise_for_status()
         data = response.json()
         content = data["choices"][0]["message"]["content"].strip()
-        plan = json.loads(content)
+        content = re.sub(r'^```json\s*', '', content)
+        content = re.sub(r'^```\s*', '', content)
+        content = re.sub(r'```$', '', content).strip()
+        match = re.search(r'\{[\s\S]*\}', content)
+        return json.loads(match.group()) if match else None
         log.info(f"Action plan generated: {plan.get('explanation', '')}")
         return plan
     except Exception as e:
@@ -120,7 +145,10 @@ def is_command_safe(command: str) -> bool:
     cmd_stripped = command.strip()
     if not cmd_stripped or any(token in cmd_stripped for token in SHELL_CONTROL_TOKENS):
         return False
-    return any(cmd_stripped.startswith(prefix) for prefix in SAFE_PREFIXES)
+    from Core.security import SecurityPolicy, SecurityTier
+    policy = SecurityPolicy()
+    decision = policy.evaluate(cmd_stripped)
+    return decision.is_autonomous and decision.tier == SecurityTier.TIER_0_READ_ONLY
 
 
 def execute_command(command: str, timeout: int = 30) -> dict:
@@ -168,6 +196,31 @@ def summarize_results(user_request: str, steps_results: list[dict]) -> str:
     )
 
     try:
+        from Core.providers import default_gateway
+        resp = default_gateway.complete(
+            tier="complex",
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are FRIDAY. Summarize what happened in 1-2 natural spoken sentences. "
+                        "Be conversational. If something failed, explain what went wrong briefly."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f"User asked: {user_request}\n\nResults:\n{results_text}",
+                },
+            ],
+            temperature=0.3
+        )
+        if resp and resp.content:
+            return resp.content.strip()
+    except Exception as ge:
+        log.warning(f"Gateway summary fallback: {ge}")
+
+    try:
+        free_model = os.getenv("OPENROUTER_FREE_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
         response = requests.post(
             "https://openrouter.ai/api/v1/chat/completions",
             headers={
@@ -175,12 +228,12 @@ def summarize_results(user_request: str, steps_results: list[dict]) -> str:
                 "Content-Type": "application/json",
             },
             json={
-                "model": MODEL_NAME,
+                "model": free_model,
                 "messages": [
                     {
                         "role": "system",
                         "content": (
-                            "You are ORION. Summarize what happened in 1-2 natural spoken sentences. "
+                            "You are FRIDAY. Summarize what happened in 1-2 natural spoken sentences. "
                             "Be conversational. If something failed, explain what went wrong briefly."
                         ),
                     },
@@ -211,7 +264,7 @@ def execute_action(user_request: str, confirm_fn=None, speak_fn=None) -> str:
     Full pipeline: plan → confirm → execute → summarize.
 
     Args:
-        user_request: What the user asked ORION to do.
+        user_request: What the user asked FRIDAY to do.
         confirm_fn: Optional callable that returns True/False for user confirmation.
                     If None, only safe commands are auto-executed.
         speak_fn: Optional callable to speak intermediate status updates.

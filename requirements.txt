@@ -5,6 +5,7 @@ pvporcupine
 pyaudio
 webrtcvad
 soundfile
+kittenml @ git+https://github.com/KittenML/KittenTTS.git@5802f6b956844919ecf210f4e55f4750a6ad7c6f
 
 # AI & LLM APIs
 groq
@@ -18,6 +19,7 @@ python-dotenv
 PyQt6
 
 # Web Search & OCR
+ddgs
 duckduckgo-search
 beautifulsoup4
 pytesseract
@@ -29,3 +31,17 @@ manim
 pygame
 sympy
 numpy
+
+# Singing Coach
+#   Required: real-time pitch graph + mic capture + DSP
+pyqtgraph
+sounddevice
+scipy
+
+# LG webOS TV control
+aiowebostv>=1.1.1,<2; python_version >= "3.12"
+#   Optional pitch backends (auto-detected; the built-in NumPy YIN works without
+#   them). librosa/torchcrepe need numba/llvmlite and may not build everywhere.
+# librosa
+# torchcrepe
+

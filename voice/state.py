@@ -36,15 +36,19 @@ MIN_TEXT_INTERVAL = 0.8
 PENDING_CONTEXT = None
 LAST_USER_QUESTION = None
 LAST_SPOKEN_TIME = 0
+AUDIO_IS_PLAYING = False
 
-FOLLOWUP_TIMEOUT = 10
+FOLLOWUP_TIMEOUT = 15
 INTERRUPT_LISTENING = False
 WAKE_ACTIVE = True
 WAKE_TRIGGERED = False
 LAST_COMMANDS = []
-ENGAGE_TIMEOUT = 10
+ENGAGE_TIMEOUT = 15
 LAST_INTENT = None
 STOP_AGENT = False
+
+MONITORING_CONVERSATION = False
+CONVERSATION_CONTEXT = ""
 
 YES_WORDS = {"yes", "yeah", "yep", "haan", "haanji", "yess", "of course", "sure", "please"}
 NO_WORDS = {"no", "nah", "nope", "not now", "later"}

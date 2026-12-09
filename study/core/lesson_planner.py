@@ -157,7 +157,7 @@ Current student level: {difficulty.value}
 IMPORTANT REQUIREMENTS:
 1. Break the topic into 3-5 subconcepts, ordered from foundational to advanced.
 2. For EACH subconcept, fill in ALL 8 steps (hook, intuition, visual_description, formal_definition, formula_breakdowns, examples, advanced_intuition, jee_level_insight).
-3. The "explanation" field should be a FULL 6-12 sentence narration that weaves together the hook, intuition, and formal definition into a smooth spoken explanation. This is what ORION will say out loud.
+3. The "explanation" field should be a FULL 6-12 sentence narration that weaves together the hook, intuition, and formal definition into a smooth spoken explanation. This is what FRIDAY will say out loud.
 4. The "visual_description" should describe EXACTLY what the animation should show — specific objects, their colors, their motion, labels, arrows. Think like a 3Blue1Brown animation director.
 5. Include at least 3 examples per subconcept (easy → hard).
 6. Include common misconceptions students have.

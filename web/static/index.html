@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FRIDAY | Adaptive Practice</title>
+    <link rel="stylesheet" href="/static/style.css">
+    
+    <!-- MathJax 3 for rendering LaTeX -->
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    
+    <script>
+        // Configure MathJax to render both $$ and \( inline equations
+        window.MathJax = {
+            tex: {
+                inlineMath: [['$', '$'], ['\\(', '\\)']],
+                displayMath: [['$$', '$$'], ['\\[', '\\]']],
+                processEscapes: true,
+                processEnvironments: true
+            },
+            options: {
+                skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+            }
+        };
+    </script>
+</head>
+<body>
+
+    <!-- Background Orbs -->
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+
+    <header id="main-header">
+        <h1>FRIDAY</h1>
+        <p>Advanced Adaptive Practice Engine</p>
+    </header>
+
+    <!-- Configuration Dashboard -->
+    <div class="glass-panel dashboard" id="dashboard">
+        <div class="input-group">
+            <label>Subject</label>
+            <select id="subject-select">
+                <option value="">Loading...</option>
+            </select>
+        </div>
+        
+        <div class="input-group">
+            <label>Grade Level</label>
+            <select id="grade-select">
+                <option value="">Loading...</option>
+            </select>
+        </div>
+        
+        <div class="input-group">
+            <label>Chapter</label>
+            <select id="chapter-select">
+                <option value="">Loading...</option>
+            </select>
+        </div>
+        
+        <div class="input-group">
+            <label>Difficulty</label>
+            <select id="difficulty-select">
+                <option value="Easy">Easy (Elo 1000 - 1400)</option>
+                <option value="Medium" selected>Medium (Elo 1400 - 1800)</option>
+                <option value="Hard">Hard (Elo 1800 - 2200)</option>
+                <option value="Extreme">Extreme (Elo 2200+)</option>
+            </select>
+        </div>
+        
+        <div class="input-group">
+            <label>Number of Questions</label>
+            <input type="number" id="count-input" value="10" min="1" max="30">
+        </div>
+
+        <button class="btn-primary" onclick="startPractice()">Initialize Practice Set</button>
+    </div>
+
+    <!-- Loading State -->
+    <div class="loader-container" id="loader">
+        <div class="spinner"></div>
+        <p style="color: var(--text-secondary); margin-top: 10px;">JIT Formatter: AI is perfectly formatting your LaTeX math...</p>
+    </div>
+
+    <!-- Practice Arena -->
+    <div class="practice-arena" id="practice-arena">
+        <!-- Questions injected here by JS -->
+    </div>
+
+    <script>
+        // Fetch Taxonomy on Load
+        async function loadTaxonomy() {
+            try {
+                const res = await fetch('/api/taxonomy');
+                const data = await res.json();
+                
+                populateSelect('subject-select', data.subjects);
+                populateSelect('grade-select', data.grades);
+                populateSelect('chapter-select', data.chapters);
+            } catch (err) {
+                console.error("Failed to load taxonomy", err);
+            }
+        }
+        
+        function populateSelect(id, items) {
+            const select = document.getElementById(id);
+            select.innerHTML = '';
+            items.forEach(item => {
+                const opt = document.createElement('option');
+                opt.value = item;
+                opt.textContent = item;
+                select.appendChild(opt);
+            });
+        }
+
+        async function startPractice() {
+            const payload = {
+                subject: document.getElementById('subject-select').value,
+                grade_level: document.getElementById('grade-select').value,
+                chapter: document.getElementById('chapter-select').value,
+                difficulty: document.getElementById('difficulty-select').value,
+                count: parseInt(document.getElementById('count-input').value)
+            };
+            
+            document.getElementById('dashboard').style.display = 'none';
+            document.getElementById('main-header').style.display = 'none';
+            document.getElementById('loader').style.display = 'flex';
+            
+            try {
+                const res = await fetch('/api/practice/start', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!res.ok) {
+                    alert("Failed to generate test. Check if questions match the criteria.");
+                    window.location.reload();
+                    return;
+                }
+                
+                const data = await res.json();
+                renderPracticeSet(data.questions);
+                
+            } catch (err) {
+                console.error(err);
+                alert("Error starting practice.");
+                window.location.reload();
+            }
+        }
+        
+        function renderPracticeSet(questions) {
+            document.getElementById('loader').style.display = 'none';
+            const arena = document.getElementById('practice-arena');
+            arena.style.display = 'block';
+            
+            let html = `<h2 style="margin-bottom: 30px; text-align:center;">Practice Session</h2>`;
+            
+            questions.forEach((q, index) => {
+                // Determine if it's MCQ or INT to display options
+                let optionsHtml = '';
+                if (q.q_type === "MCQ" && q.opt_a) {
+                    optionsHtml = `
+                        <div class="options-grid">
+                            <div class="option-btn" onclick="selectOpt(this)"><div class="opt-letter">A</div> <span>${q.opt_a}</span></div>
+                            <div class="option-btn" onclick="selectOpt(this)"><div class="opt-letter">B</div> <span>${q.opt_b}</span></div>
+                            <div class="option-btn" onclick="selectOpt(this)"><div class="opt-letter">C</div> <span>${q.opt_c}</span></div>
+                            <div class="option-btn" onclick="selectOpt(this)"><div class="opt-letter">D</div> <span>${q.opt_d}</span></div>
+                        </div>
+                    `;
+                } else {
+                    optionsHtml = `
+                        <div class="input-group" style="max-width: 300px;">
+                            <input type="text" placeholder="Enter integer answer..." style="text-align: center;">
+                        </div>
+                    `;
+                }
+                
+                html += `
+                <div class="glass-panel question-card" style="animation-delay: ${index * 0.1}s">
+                    <div class="q-header">
+                        <div class="q-number">Question ${index + 1}</div>
+                        <div class="badges">
+                            <div class="badge">Elo: ${Math.round(q.difficulty_elo)}</div>
+                            <div class="badge" style="background: rgba(129, 140, 248, 0.2); color: var(--accent);">${q.source}</div>
+                        </div>
+                    </div>
+                    <div class="q-text">${q.text}</div>
+                    ${optionsHtml}
+                </div>
+                `;
+            });
+            
+            html += `<button class="btn-primary" style="width: 100%; margin-top: 20px;">Submit Practice Test</button>`;
+            arena.innerHTML = html;
+            
+            // Tell MathJax to typeset the newly injected HTML
+            if (window.MathJax) {
+                MathJax.typesetPromise([arena]).catch((err) => console.log('MathJax error: ', err));
+            }
+        }
+        
+        function selectOpt(element) {
+            const siblings = element.parentElement.children;
+            for(let el of siblings) {
+                el.classList.remove('selected');
+            }
+            element.classList.add('selected');
+        }
+
+        // Init
+        loadTaxonomy();
+    </script>
+</body>
+</html>

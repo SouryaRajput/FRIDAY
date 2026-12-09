@@ -31,15 +31,15 @@ def get_model():
             print("[CACHE] Loading semantic cache model (all-MiniLM-L6-v2)...")
             _model = SentenceTransformer('all-MiniLM-L6-v2')
             print("[CACHE] Semantic cache model loaded and ready.")
-        except Exception as e:
-            print(f"[CACHE] Semantic cache disabled: {e}")
+        except Exception:
+            print("[CACHE] Exact match cache active (neural embeddings disabled).")
             _model = False
             return None
     return _model
 
 def preload_model():
-    """Optionally warm the semantic model without slowing normal voice startup."""
-    if os.getenv("SEMANTIC_CACHE_PRELOAD", "0") != "1":
+    """Warm the semantic cache model asynchronously in a background thread without blocking voice startup."""
+    if os.getenv("SEMANTIC_CACHE_DISABLE", "0") == "1":
         return
     threading.Thread(target=get_model, daemon=True, name="preload-cache-model").start()
 
@@ -66,7 +66,10 @@ def get_cached_answer(question, semantic=True):
     dynamic_keywords = {
         "weather", "news", "today", "tonight", "tomorrow", "yesterday", 
         "now", "current", "currently", "latest", "score", "time", "date",
-        "price", "stocks", "market", "live"
+        "price", "stocks", "market", "live",
+        "open", "launch", "close", "log", "login", "sign", "signin",
+        "click", "type", "press", "run", "execute", "build", "create",
+        "delete", "remove", "play", "watch", "stream"
     }
     
     import re
@@ -115,10 +118,18 @@ def store_answer(question, answer):
     if len(question.split()) < 4:
         return
 
+    # Do not cache error or refusal responses
+    answer_lower = answer.lower()
+    if any(phrase in answer_lower for phrase in ["can't launch", "cannot launch", "trouble connecting", "sorry, i had trouble", "error:"]):
+        return
+
     dynamic_keywords = {
         "weather", "news", "today", "tonight", "tomorrow", "yesterday", 
         "now", "current", "currently", "latest", "score", "time", "date",
-        "price", "stocks", "market", "live"
+        "price", "stocks", "market", "live",
+        "open", "launch", "close", "log", "login", "sign", "signin",
+        "click", "type", "press", "run", "execute", "build", "create",
+        "delete", "remove", "play", "watch", "stream"
     }
     
     import re

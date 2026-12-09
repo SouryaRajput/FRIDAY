@@ -30,7 +30,9 @@ class MathPlugin(FastCommandPlugin):
                 import re
                 cleaned_expr = re.sub(r'[^0-9\+\-\*\/\(\)\.\s]', '', expression)
                 
-                if cleaned_expr.strip():
+                # Only evaluate if there is at least one mathematical operator
+                has_operator = any(op in cleaned_expr for op in ["+", "-", "*", "/"])
+                if cleaned_expr.strip() and has_operator:
                     # Basic safe math evaluation
                     result = eval(cleaned_expr, {"__builtins__": None}, {})
                     

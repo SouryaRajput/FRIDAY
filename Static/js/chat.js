@@ -22,7 +22,7 @@ async function sendMessage() {
 
     const data = await res.json();
 
-    chat.innerHTML += `<div class="orion">${data.reply}</div>`;
+    chat.innerHTML += `<div class="friday orion">${data.reply}</div>`;
     document.getElementById("modeBadge").innerText = "Mode: " + data.mode;
 
     chat.scrollTop = chat.scrollHeight;

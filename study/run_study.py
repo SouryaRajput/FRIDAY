@@ -43,15 +43,15 @@ def create_tts_function():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="ORION Study Mode")
+    parser = argparse.ArgumentParser(description="FRIDAY Study Mode")
     parser.add_argument("--topic", type=str, default=None, help="Auto-start with this topic")
     parser.add_argument("--quality", type=str, default="low", choices=["low", "medium", "high"], help="Manim render quality")
     args = parser.parse_args()
 
     # Qt Application
     app = QApplication(sys.argv)
-    app.setApplicationName("ORION Study Mode")
-    app.setOrganizationName("ORION")
+    app.setApplicationName("FRIDAY Study Mode")
+    app.setOrganizationName("FRIDAY")
 
     # Global stylesheet
     app.setStyleSheet("""
