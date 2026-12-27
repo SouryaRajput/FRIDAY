@@ -12,6 +12,7 @@ import voice.pipeline  # Initialize event handlers
 import Core.web_searcher  # Preload heavy libraries to eliminate 1000ms import latency
 from Core.config import config
 from voice.terminal_ui import terminal_ui
+from voice.voice_backend import dispatch_watch_message, voice_backend
 
 from agents.scheduler import Scheduler
 from agents.background import BackgroundManager
@@ -27,6 +28,8 @@ def _start_ui_listener():
         def _handle(msg):
             if msg.get("type") == "mute":
                 sm.mic_muted = msg.get("muted", False)
+            elif msg.get("type") in {"watch_stop", "watch_camera", "approval_response"}:
+                dispatch_watch_message(msg)
 
         listener = JsonUDPListener(ENGINE_PORT, _handle)
         listener.start()
@@ -36,6 +39,9 @@ def _start_ui_listener():
 
 def run_voice_service(headless=False):
     from agents.team.service import start_team, stop_team
+    from desktop.visuals import broker
+
+    broker.start()
 
     try:
         start_team(notify=terminal_ui.print_transcript if not headless else print)
@@ -44,6 +50,7 @@ def run_voice_service(headless=False):
     try:
         _run_voice_service(headless)
     finally:
+        broker.close()
         stop_team()
 
 
@@ -52,7 +59,11 @@ def _run_voice_service(headless):
     from voice.tts import speak_audio
     BackgroundManager.set_notify_fn(speak_audio)
     scheduler.start()
-    threading.Thread(target=warm_local_model, daemon=True, name="stt-warmup").start()
+    backend = voice_backend()
+    if backend not in {"gemini-live", "legacy"}:
+        raise ValueError(f"Unsupported FRIDAY_VOICE_BACKEND: {backend!r}")
+    if backend == "legacy":
+        threading.Thread(target=warm_local_model, daemon=True, name="stt-warmup").start()
 
     # Preload the semantic cache model to eliminate cold-start latency
     import memory.cache as cache
@@ -70,6 +81,11 @@ def _run_voice_service(headless):
 
     sm.transition(AgentState.SLEEPING)
     _start_ui_listener()
+
+    if backend == "gemini-live":
+        from voice.live_service import run_live_voice
+        run_live_voice(headless, terminal_ui)
+        return
 
     def _transcribe_turn(audio, speculative):
         from Core.latency import tracker

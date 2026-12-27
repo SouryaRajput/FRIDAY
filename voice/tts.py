@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import voice.state as state
 from voice import kitten_tts
 from voice.speech_text import verbalize_quantities
+from voice.voice_backend import capture_task_speech, collecting_task_speech, voice_backend
 from Core.state_machine import sm, AgentState
 from dotenv import load_dotenv
 import io
@@ -26,7 +27,12 @@ load_dotenv()
 
 TTS_ENGINE = os.getenv("TTS_ENGINE", "kitten").strip().lower()
 KITTEN_TTS_VOICE = os.getenv("KITTEN_TTS_VOICE", "").strip() or kitten_tts.DEFAULT_VOICE
-print(f"🔊 TTS Engine: {TTS_ENGINE.upper()}")
+live_voice = None
+
+
+def set_live_voice(session):
+    global live_voice
+    live_voice = session
 
 # Suppress noisy ALSA C-level error handler spam on Linux
 if sys.platform.startswith("linux"):
@@ -552,16 +558,29 @@ def _ensure_cartesia_ws():
                 cartesia_ws_ready.clear()
     return cartesia_ws
 
+def _kitten_cache(text):
+    engine = f"{kitten_tts.MODEL_ID}_int8_{KITTEN_TTS_VOICE.casefold()}"
+    return CACHE_DIR / (hashlib.md5(f"{text}_{engine}".encode()).hexdigest()+".f32le")
+
+
 def _warm_kitten_tts():
     try:
         kitten_tts.warm_up(KITTEN_TTS_VOICE)
+        for phrase in ("Checking that.", "On it."):
+            path = _kitten_cache(phrase)
+            if not path.exists():
+                audio = b"".join(kitten_tts.pcm_chunks(phrase, KITTEN_TTS_VOICE, lambda: state.SPEAKING))
+                if audio and not state.SPEAKING:
+                    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+                        temp.write(audio)
+                    Path(temp.name).replace(path)
     except Exception as error:
         print(f"[KITTEN TTS ERROR] Warm-up failed: {error}")
 
 
-if TTS_ENGINE == "cartesia":
+if voice_backend() == "legacy" and TTS_ENGINE == "cartesia":
     threading.Thread(target=_ensure_cartesia_ws, daemon=True).start()
-elif TTS_ENGINE == "kitten":
+elif voice_backend() == "legacy" and TTS_ENGINE == "kitten":
     threading.Thread(target=_warm_kitten_tts, daemon=True, name="kitten-warmup").start()
 
 def _run_cartesia_tts(text, byte_stream, cache_file, stream_id, continuations):
@@ -681,6 +700,8 @@ def _run_kitten_tts(text, byte_stream, cache_file, stream_id):
 def stop_speaking():
     """Immediately halts any active speech synthesis and audio playback."""
     sm.trigger_interrupt()
+    if live_voice is not None and not collecting_task_speech():
+        live_voice.cancel()
     state.CURRENT_STREAM_ID += 1
     state.AUDIO_IS_PLAYING = False
     state.SPEAKING = False
@@ -704,6 +725,11 @@ def stop_speaking():
 
 
 def speak_audio(text, pause_ms=0, *, continuations=None):
+    if capture_task_speech(text):
+        return
+    if live_voice is not None:
+        live_voice.announce(text)
+        return
     text = verbalize_quantities(text)
     if not text.strip():
         return
@@ -806,7 +832,10 @@ def speak_audio(text, pause_ms=0, *, continuations=None):
         # never take the model lock while the player waits for the opening.
         with _kitten_submit_lock:
             audio_queue.put(playback)
-            _kitten_worker.submit(tts_worker)
+            if cache_file and cache_file.exists():
+                tts_worker()
+            else:
+                _kitten_worker.submit(tts_worker)
     else:
         audio_queue.put(playback)
         threading.Thread(target=tts_worker, daemon=True).start()

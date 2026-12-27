@@ -39,7 +39,7 @@ class VoiceTaskManager:
             conn = self.store._get_connection()
             cur = conn.cursor()
             cur.execute(
-                "SELECT id, goal FROM tasks WHERE status = 'running' ORDER BY updated_at DESC"
+                "SELECT id, goal FROM tasks WHERE status IN ('running','waiting_approval') ORDER BY updated_at DESC"
             )
             interrupted = cur.fetchall()
 
@@ -198,7 +198,11 @@ class VoiceTaskManager:
             if not resumed_in_memory:
                 try:
                     from agents.background import BackgroundManager
+                    from agents.mission import store
+                    saved = store("job:"+task["id"])
                     BackgroundManager.submit(
+                        execution_mode=("screen_repair" if saved and saved["kind"]=="screen_repair" else "mission" if saved else "graph"),
+                        resume_state=saved,
                         name=f"Resumed: {clean_goal}",
                         goal=task["goal"],
                         task_id=task["id"]

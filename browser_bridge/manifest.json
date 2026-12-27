@@ -1,0 +1,7 @@
+{
+ "manifest_version": 3, "name": "FRIDAY Tab Control", "version": "1.1",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0zAwHV8xmB/q6EetpWPDf2rF2W/MGbO2GMkEG/J2vxLHYwpzOcWcrFPJyOAxjZq9AKHxyjuIm24k7ZsgukNoYDyj6vP6Roht6Fmj/5hB+/f/y7HB6nKNpSvBXHIHdy4lG8uEJA1c0jnKL6s58O+42LYadxs9inxGBSSidCgSB/hP/9ysuijUU3WF+F316E42PXjxyEYBH2w2tk9G5plG2ohFvTWLbBoYqrcMFjCj+Hmp4GqyfNIUSqxUAs43b88vruFq0xT7910IBvcKPSLMvvNlUfggteXMKdGXLUulJaq0dv9wfJ6LGAPetdZ0lLJd5QKpmJcxRLttYwjR6xZyVwIDAQAB",
+ "permissions": ["activeTab", "scripting", "nativeMessaging"],
+ "action": {"default_title": "Allow FRIDAY on this tab / resume"},
+ "background": {"service_worker": "worker.js"}
+}

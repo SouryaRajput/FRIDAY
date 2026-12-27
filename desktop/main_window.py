@@ -9,13 +9,16 @@ Aesthetic: Apple Intelligence × OpenAI Voice Mode × Arc Browser
            Soft pinks, peaches, lavenders, and cyans on a warm light base.
 """
 
+import base64
 import math
+import os
+from html import escape
 import time
 import random
 
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QPushButton, QTextEdit, QFrame,
+    QLabel, QPushButton, QTextBrowser, QFrame, QInputDialog,
     QGraphicsDropShadowEffect, QSizePolicy, QGraphicsOpacityEffect,
 )
 from PyQt6.QtCore import (
@@ -24,7 +27,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import (
     QFont, QColor, QTextCursor, QPainter, QLinearGradient,
-    QBrush, QRadialGradient, QPen,
+    QBrush, QRadialGradient, QPen, QPixmap,
 )
 
 from desktop.orb_widget import OrbWidget
@@ -212,17 +215,18 @@ class LivingBackground(QWidget):
 # Glassmorphic Transcript Panel — frosted glass on light bg
 # ═══════════════════════════════════════════════
 
-class TranscriptView(QTextEdit):
+class TranscriptView(QTextBrowser):
     """Frosted glass transcript panel with soft pink/violet borders,
     designed to sit beautifully on a pastel background."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setReadOnly(True)
+        self.setOpenExternalLinks(True)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setStyleSheet("""
-            QTextEdit {
+            QTextBrowser {
                 background: rgba(255, 255, 255, 0.45);
                 color: rgba(60, 40, 80, 0.9);
                 border: 1px solid rgba(200, 170, 255, 0.3);
@@ -313,6 +317,7 @@ class FridayMainWindow(QMainWindow):
     _amplitude_signal = pyqtSignal(float)
     _task_update_signal = pyqtSignal(dict)
     _approval_request_signal = pyqtSignal(dict)
+    _watch_signal = pyqtSignal(dict)
 
     # State label colors — visible on pastel light bg
     STATE_COLORS = {
@@ -326,8 +331,6 @@ class FridayMainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("FRIDAY")
 
-
-OrionMainWindow = FridayMainWindow  # Backward compatibility alias
         self.setMinimumSize(960, 640)
         self.resize(1140, 740)
 
@@ -342,6 +345,9 @@ OrionMainWindow = FridayMainWindow  # Backward compatibility alias
         self._amplitude_signal.connect(self._on_amplitude)
         self._task_update_signal.connect(self._on_task_update)
         self._approval_request_signal.connect(self._on_approval_request)
+        self._watch_signal.connect(self._on_watch_status)
+        self._watch_id = None
+        self._camera_dialog = None
 
         self._transcript_visible = True
         self._slide_anim = None  # Will hold the QPropertyAnimation
@@ -365,6 +371,8 @@ OrionMainWindow = FridayMainWindow  # Backward compatibility alias
             self._task_update_signal.emit(msg)
         elif t == "approval_request":
             self._approval_request_signal.emit(msg)
+        elif t == "watch_status":
+            self._watch_signal.emit(msg)
 
     def _build_ui(self):
         # ── Root: Living pastel gradient background ──
@@ -401,6 +409,22 @@ OrionMainWindow = FridayMainWindow  # Backward compatibility alias
         """)
         orb_layout.addWidget(self.state_label)
 
+        self.watch_status = QLabel()
+        self.watch_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.watch_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.watch_status.setWordWrap(True)
+        self.watch_status.hide()
+        orb_layout.addWidget(self.watch_status)
+        self.watch_preview = QLabel()
+        self.watch_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.watch_preview.hide()
+        orb_layout.addWidget(self.watch_preview)
+        self.watch_stop_button = QPushButton("Stop watching")
+        self.watch_stop_button.clicked.connect(self._stop_watching)
+        self.watch_stop_button.hide()
+        orb_layout.addWidget(self.watch_stop_button, alignment=Qt.AlignmentFlag.AlignHCenter)
+
+
         # Orb
         self.orb = OrbWidget()
         self.orb.setFixedSize(360, 360)
@@ -412,6 +436,7 @@ OrionMainWindow = FridayMainWindow  # Backward compatibility alias
 
         # Bot speech label (below orb) — dark text on light bg
         self.bot_speech_label = QLabel("")
+        self.bot_speech_label.setTextFormat(Qt.TextFormat.PlainText)
         self.bot_speech_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.bot_speech_label.setWordWrap(True)
         self.bot_speech_label.setMaximumWidth(500)
@@ -607,6 +632,12 @@ OrionMainWindow = FridayMainWindow  # Backward compatibility alias
         if role == "bot":
             self.transcript.add_bot_message(text)
             self.bot_speech_label.setText(text)
+        elif role == "coach":
+            reply, *sources = text.split("\n")
+            links = [f'<a href="{escape(url, quote=True)}">{escape(url)}</a>'
+                     for url in sources if url.startswith(("https://", "http://"))]
+            self.transcript.add_bot_message("<br/>".join([escape(reply), *links]))
+            self.bot_speech_label.setText(reply)
         elif role == "user":
             self.transcript.add_user_message(text)
         elif role == "user_partial":
@@ -620,6 +651,52 @@ OrionMainWindow = FridayMainWindow  # Backward compatibility alias
 
     def _decay_amplitude(self):
         self.orb.set_amplitude(max(0, self.orb._target_amplitude - 0.03))
+
+    def _stop_watching(self):
+        if self._watch_id:
+            self._sender.send("watch_stop", session_id=self._watch_id)
+
+    @pyqtSlot(dict)
+    def _on_watch_status(self, message):
+        active = bool(message.get("active"))
+        identifier = message.get("session_id")
+        if not active and self._watch_id not in (None, identifier):
+            return
+        if identifier != self._watch_id or not active:
+            self.watch_preview.clear()
+            self.watch_preview.hide()
+            if self._camera_dialog is not None:
+                self._camera_dialog.reject()
+        self._watch_id = identifier if active else None
+        state = message.get("state", "")
+        source = message.get("source", "")
+        usage = f" · {message.get('used', 0)}/{message.get('limit', 0)} image requests"
+        self.watch_status.setText(f"{source} · {state}{usage}" if active else state)
+        self.watch_status.setVisible(bool(state))
+        self.watch_stop_button.setVisible(active)
+        orb_size = 280 if active else 360
+        self.orb.setFixedSize(orb_size, orb_size)
+        if preview := message.get("preview"):
+            pixmap = QPixmap()
+            if pixmap.loadFromData(base64.b64decode(preview), "JPEG"):
+                self.watch_preview.setPixmap(pixmap)
+                self.watch_preview.show()
+        if options := message.get("cameras"):
+            dialog = QInputDialog(self)
+            self._camera_dialog = dialog
+            dialog.setWindowTitle("Choose a camera")
+            dialog.setLabelText("Select a camera for live coaching")
+            dialog.setComboBoxItems(list(options.values()))
+
+            def complete(result):
+                selected = dialog.textValue() if result else ""
+                device = next((node for node, label in options.items() if label == selected), "")
+                self._sender.send("watch_camera", device=device, session_id=identifier)
+                self._camera_dialog = None
+                dialog.deleteLater()
+
+            dialog.finished.connect(complete)
+            dialog.open()
 
     def _on_mute_clicked(self):
         self._sender.send("mute", muted=self.mute_btn.is_muted)
@@ -665,11 +742,17 @@ OrionMainWindow = FridayMainWindow  # Backward compatibility alias
 
     @pyqtSlot(dict)
     def _on_approval_request(self, msg: dict):
+        if not msg.get("closed") and not self._transcript_visible:
+            self._toggle_transcript()
         self.task_card.apply_approval_request(msg)
 
     def _on_approval_resolved(self, action_id: str, approved: bool):
-        self._sender.send("approval_response", action_id=action_id, approved=approved)
+        self._sender.send("approval_response", action_id=action_id, approved=approved, reviewer_pid=os.getpid())
 
     def closeEvent(self, event):
+        self._stop_watching()
         self._listener.stop()
         super().closeEvent(event)
+
+
+OrionMainWindow = FridayMainWindow  # Backward compatibility alias

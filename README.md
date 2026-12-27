@@ -57,7 +57,11 @@ Public `main` includes streaming voice, screen capture and OCR, app and browser 
 
 Say **“Can I fix the error on screen?”** to start a background repair. FRIDAY reads the desktop, inspects visible controls and logs, and can look up public troubleshooting documentation. If it asks you to sign in or identify a project, answer in the same conversation and it will recheck the screen. It asks before consequential clicks. If a repair stops while waiting for input, say **“Continue screen repair”** to pick it back up.
 
-The development voice runtime defaults to local **Kitten TTS 2 Nano** with **Grace**, an English female voice. Install the updated requirements in FRIDAY's Python environment. Set `TTS_ENGINE=kitten` in `.env` if switching from another engine. The first run downloads the English model and text-processing assets. Subsequent speech synthesis runs on the CPU without a TTS API key. Set `KITTEN_TTS_VOICE` to switch voices. [Kitten TTS 2 Nano voice list](https://huggingface.co/KittenML/kitten-tts-2-nano)
+The development voice runtime uses **Gemini 4 Live**. Set `GEMINI_API_KEY` in `.env` and run `bash run_friday.sh`. FRIDAY detects the wake word locally, sends the active microphone turn to Gemini, and plays the streamed audio. Gemini Decision 2 checks proposed task handoffs. FRIDAY handles local actions, Team Mode queries, and approvals, then returns the result through the Live session. The Google AI Studio project tied to the key determines the quota and billing tier. [Gemini API pricing](https://aistudio.google.com/docs/pricing)
+
+Say **“End this chat”** or type `/new-chat` to clear the current conversation and start fresh. FRIDAY keeps the recent turns in memory and updates a short summary in the background. Ten minutes of inactivity also ends the chat. Say **“Show my profile”** to read the saved profile in the terminal. Profile facts about your preferences, work, and projects persist separately.
+
+To use local Kitten TTS or another separately configured voice engine, set `FRIDAY_VOICE_BACKEND=legacy` in `.env`.
 
 Set up the virtual environment and provider keys as above. For the newer voice runtime, add `prompt-toolkit` for the terminal, `vosk` for local keyword spotting, and optionally `openwakeword` or `silero-vad` with their model dependencies. Picovoice is optional with the local spotters. For browser automation, install `playwright` and run `python -m playwright install chromium`. The music player uses `ytmusicapi` and MPV with YouTube URL support.
 
@@ -69,7 +73,7 @@ Set up the virtual environment and provider keys as above. For the newer voice r
 | Client Hunter | `python -m client_hunter.ui.launch` |
 | JEE practice web app | `python -m uvicorn web.app:app` with FastAPI, Uvicorn, and a populated `memory/jee_data.db` |
 
-### Speech recognition
+### Legacy speech recognition
 
 FRIDAY uses Groq Whisper Large V3 Turbo, with lossless FLAC for recordings of four seconds or more. It starts a preview after about 160 ms of detected silence. A transcribed question can finish after 480 ms of silence, ordinary statements after 800 ms, and recognizable unfinished phrases such as “what I’m working on is” after 2.6 seconds. Without a transcript, capture allows 1.5 seconds. These thresholds measure silence after voice detection and exclude reply generation and playback. If speech resumes, it discards that preview and transcribes the complete turn. The terminal `/matrix` separates the VAD pause from transcription and shows which backend answered.
 
@@ -128,3 +132,45 @@ In the development checkout, you can run focused suites for wake and barge-in be
 ```bash
 python -m pytest tests/test_wake_barge_in_and_latency.py tests/test_dynamic_web_browsing.py tests/test_learning_mode.py
 ```
+
+See [Autonomous task setup and verification](docs/autonomous-assistant.md) for signed-in tab control, trip planning, deployment checks and benchmarks.
+
+### Live screen and camera coaching
+
+Use the Gemini Live voice backend with `GEMINI_API_KEY`. In the FRIDAY terminal,
+type `/watch screen <goal>` or `/watch camera <goal>`. You can also say
+“Friday, watch my screen and help me with [goal]” or “Friday, watch my workbench
+and help me with [goal].” Choose the window or display in the Linux sharing
+picker, or choose a V4L2 camera in the FRIDAY desktop window and check its preview.
+Start the desktop window with `python -m desktop.run` if it isn't open.
+
+The screen is sampled every 1.5 seconds and the camera every 2 seconds.
+FRIDAY sends images for questions and meaningful changes, up to 6 image
+requests per minute and 60 per session by default. Adjust these in `live_coach`
+in `config.yaml`. The desktop shows the active source and image request count.
+Say “Friday, stop watching,” type `/stop-watch`, or click **Stop watching**.
+Use `/ask <question>` or say “without looking, [question]” for text-only help
+during a session.
+
+Linux setup requires PipeWire, a desktop portal backend that provides ScreenCast,
+and GStreamer with `gst-launch-1.0` and the `pipewiresrc`, `v4l2src`, `decodebin`,
+`videorate`, `videoconvert`, and `jpegenc` elements. Install the Python dependencies
+from `requirements.txt`, which includes `dbus-next` on Linux. Camera capture also
+requires permission to open the selected `/dev/video*` device.
+
+### FRIDAY desktop tasks
+
+Gemini Decision 2 uses the request and recent conversation to decide whether
+FRIDAY should answer, use another FRIDAY tool, or operate the desktop. Ask
+naturally in voice or text. For example, “How do I export a PDF?” asks for
+instructions. “Export this page as a PDF” asks FRIDAY to act.
+
+Desktop tasks use a hidden OpenDive runtime with FRIDAY's existing Gemini key
+and `gemini-4-live`. Install the pinned checkout with
+`integrations/opendive/install.sh`. It defaults to
+`${XDG_DATA_HOME:-$HOME/.local/share}/friday/opendive`. Set
+`FRIDAY_OPENDIVE_PATH` to point to a different pinned checkout.
+
+FRIDAY shows desktop action reviews in its own task card and accepts explicit
+approval or refusal by voice or text. Ask FRIDAY to stop the desktop task to
+cancel it. The `/watch` workflow still handles live screen and camera coaching.

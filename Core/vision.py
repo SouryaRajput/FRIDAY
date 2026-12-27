@@ -1,19 +1,7 @@
-import pytesseract
 from PIL import Image
 import base64
 import requests
 import os
-import shutil
-
-_tesseract_bin = shutil.which("tesseract")
-if not _tesseract_bin:
-    for _candidate in ["/usr/bin/tesseract", "/usr/local/bin/tesseract", "/opt/local/bin/tesseract", "/opt/homebrew/bin/tesseract"]:
-        if os.path.exists(_candidate):
-            _tesseract_bin = _candidate
-            break
-
-if _tesseract_bin:
-    pytesseract.pytesseract.tesseract_cmd = _tesseract_bin
 
 def extract_text(image_path):
     try:
@@ -25,6 +13,8 @@ def extract_text(image_path):
                 lines.setdefault(element.get("line", index), []).append(element["text"])
             text = "\n".join(" ".join(words) for words in lines.values()).strip()
         else:
+            import pytesseract
+
             with Image.open(image_path) as img:
                 text = pytesseract.image_to_string(img, timeout=10).strip()
 

@@ -17,6 +17,14 @@ class Tool:
     tier: int = 1                     # 1 = Core system tool (always present), 2 = Domain skill
     risk_tier: str = "safe"           # safe | notify | approval
     parameters_schema: Optional[dict] = None
+    outcome: str = ""
+    verification: str = ""
+    permission: str = ""
+
+    def __post_init__(self):
+        self.permission = self.permission or ("approval" if not self.is_safe else self.risk_tier)
+        self.outcome = self.outcome or self.description
+        self.verification = self.verification or ("fresh observation" if self.category in {"browser", "interaction"} else "inspect result against requested goal")
 
 
 class ToolRegistry:
@@ -134,6 +142,9 @@ def _web_scrape(url: str) -> str:
 
 def _shell_execute(command: str) -> str:
     """Execute a shell command and return output."""
+    from Core.workstation import AUTO, run
+    if command.strip() in AUTO:
+        return run(command.split(),lambda:False)[:3000]
     from Core.agent_executor import execute_command, is_command_safe
     if not is_command_safe(command):
         return f"Error: Command '{command}' is not in the safe list. Skipping."
@@ -165,21 +176,9 @@ def _screen_capture() -> str:
     return f"Screenshot saved to: {path}"
 
 
-def _screen_read() -> str:
-    """Read all visible text on the screen using OCR."""
-    from Core.screen_capture import capture_screen
-    from Core.vision import extract_text
-    path = capture_screen()
-    try:
-        if not path or not os.path.getsize(path):
-            return "Error: Could not capture the desktop."
-        text = extract_text(path)
-        if text in ("No readable text detected on screen.", "I could not extract any text from the screen."):
-            return f"Error: {text}"
-        return f"Screen OCR:\n{text}"
-    finally:
-        if path and os.path.isfile(path):
-            os.unlink(path)
+def _screen_read(query: str = "") -> str:
+    from Core.controls import observe
+    return observe(query) if query else observe()
 
 
 def _screen_analyze(prompt: str) -> str:
@@ -193,14 +192,12 @@ def _screen_analyze(prompt: str) -> str:
 def _click_target(target: str, exact: bool = False) -> str:
     """Click on a text element visible on the screen."""
     from Core.screen_capture import capture_screen
-    from Core.action_engine import click_text, click_visible_label
+    from Core.action_engine import click_text
+    if exact:
+        from Core.controls import click
+        return click(target)
     path = capture_screen()
     try:
-        if exact:
-            if not path or not os.path.getsize(path):
-                return "Error: Could not capture the desktop."
-            result = click_visible_label(target, path)
-            return result if result.startswith("I clicked ") else f"Error: {result}"
         success = click_text(target, path)
         return f"Clicked on '{target}'" if success else f"Could not find '{target}' on screen."
     finally:
@@ -404,14 +401,14 @@ def _file_read(path: str, max_lines: int = 200, offset: int = 0) -> str:
         return f"Error reading file '{clean_path}': {e}"
 
 
-def _file_write(path: str, content: str, append: bool = False) -> str:
+def _file_write(path: str, content: str, append: bool = False, *, exclusive: bool = False) -> str:
     """Write or append text content to a file."""
     if not path or not path.strip():
         return "Error: File path cannot be empty."
     clean_path = os.path.abspath(os.path.expanduser(path.strip()))
     try:
         os.makedirs(os.path.dirname(clean_path), exist_ok=True)
-        mode = "a" if append else "w"
+        mode = "x" if exclusive else ("a" if append else "w")
         with open(clean_path, mode, encoding="utf-8") as f:
             f.write(content)
         action = "Appended to" if append else "Wrote"
@@ -599,9 +596,27 @@ def _verify_screen(expect: str) -> str:
 # REGISTER ALL TOOLS
 # =============================================================
 
+def _check_service(url):
+    import requests
+    if not re.fullmatch(r"https://[a-z0-9-]+\.(?:onrender\.com|vercel\.app)(?:/(?:healthz?|status)?)?",url):
+        return "Error: Invalid status URL."
+    with requests.get(url,timeout=6,stream=True,allow_redirects=False) as response:
+        return f"{url} returned HTTP {response.status_code}"
+
+
 def register_all_tools():
     """Register all available tools. Called once at startup."""
+    from Core.controls import tab, visual_region
+    from Core.workstation import ram_report
     tools = [
+        Tool("check_service","Check the HTTP status of a visible public Render or Vercel service.",
+             {"url":"exact visible HTTPS endpoint"},_check_service,category="research",verification="HTTP response code"),
+        Tool("tab_action", "Use the granted tab and inspect it again.",
+             {"op":"scroll, type, select, upload or navigate", "target":"For browser elements copy the #number from the current Controls list, or use a unique exact label.", "value":"text or scroll direction +/-1", "url":"same-origin URL","upload":"user selected file path"},
+             tab, is_safe=False, category="browser", verification="read updated tab"),
+        Tool("visual_region", "Inspect a user-approved crop of the active window.",
+             {"x":"left", "y":"top","width":"max 640","height":"max 400","prompt":"visual question"},
+             visual_region, is_safe=False, category="vision"),
         Tool("web_search", "Search the web using DuckDuckGo and return scraped results from top pages.",
              {"query": "The search query string"}, _web_search, category="research", tier=1, risk_tier="safe"),
 
@@ -630,13 +645,13 @@ def register_all_tools():
              {}, _screen_capture, category="vision", tier=1, risk_tier="safe"),
 
         Tool("screen_read", "Read all visible text on the screen using OCR.",
-             {}, _screen_read, category="vision", tier=1, risk_tier="safe"),
+             {"query": "Optional. Find controls in the current browser tab by short label or nearby text, including below the fold."}, _screen_read, category="vision", tier=1, risk_tier="safe"),
 
         Tool("screen_analyze", "Analyze the current screen with a vision LLM. Use for understanding UI elements, layouts, or visual content.",
              {"prompt": "What to look for or analyze on the screen"}, _screen_analyze, category="vision", tier=2, risk_tier="safe"),
 
         Tool("click_target", "Click on a text element visible on the screen.",
-             {"target": "The text to click on"}, _click_target, is_safe=True, category="interaction", tier=1, risk_tier="notify"),
+             {"target": "For browser controls copy the #number from the latest Controls list (for example #2). For desktop OCR use the full exact text."}, _click_target, is_safe=True, category="interaction", tier=1, risk_tier="notify"),
 
         Tool("type_text", "Type text using the keyboard at the current cursor position.",
              {"text": "The text to type"}, _type_text, is_safe=True, category="interaction", tier=2, risk_tier="notify"),
@@ -653,6 +668,7 @@ def register_all_tools():
         Tool("file_search", "Search for files by name matching a pattern in the current workspace or directory.",
              {"pattern": "Filename glob pattern (e.g. '*.py', 'test*', 'config')", "directory": "Directory to search (default '.')"}, _file_search, category="filesystem", tier=1, risk_tier="safe"),
 
+        Tool("ram_report", "Read RAM usage and rank individual processes by resident memory.", {}, ram_report, category="system", verification="live psutil snapshot"),
         Tool("system_info", "Get real-time system metrics (CPU utilization %, core count, RAM usage, disk space, and battery status).",
              {}, _system_info, category="system", tier=1, risk_tier="safe"),
 

@@ -181,6 +181,8 @@ if PYQT_AVAILABLE:
             app_layout.addWidget(self.approval_msg)
 
             self.command_preview = QLabel("command")
+            self.command_preview.setTextFormat(Qt.TextFormat.PlainText)
+            self.command_preview.setWordWrap(True)
             self.command_preview.setStyleSheet("font-family: monospace; font-size: 10px; color: #78350F;")
             app_layout.addWidget(self.command_preview)
 
@@ -230,6 +232,11 @@ if PYQT_AVAILABLE:
             self.show()
 
         def apply_approval_request(self, payload: Dict[str, Any]):
+            if payload.get("closed"):
+                if self.state and self.state.pending_action_id == payload.get("action_id"):
+                    self.state.resolve_approval(False)
+                    self.approval_box.hide()
+                return
             if not self.state:
                 self.state = TaskCardState("pending_task", "Pending Task")
             self.state.request_approval(
@@ -237,7 +244,7 @@ if PYQT_AVAILABLE:
                 command=payload.get("command", ""),
                 reason=payload.get("reason", "")
             )
-            self.command_preview.setText(f"$ {self.state.pending_command}")
+            self.command_preview.setText(self.state.pending_command)
             self.approval_box.show()
             self.show()
 

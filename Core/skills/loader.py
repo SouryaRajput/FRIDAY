@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 from typing import Callable, List, Optional
 from Core.skills.manifest import SkillManifest
@@ -62,6 +63,13 @@ class SkillLoader:
         registered = []
         manifests = self.discover()
         for manifest in manifests:
+            # Discovery accepts declarative prompts only. Never import generated code
+            # or allow a skill to replace a privileged built-in.
+            if (not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,63}",manifest.name)
+                or manifest.name=="unnamed_skill" or not manifest.instructions.strip()
+                or manifest.tier not in (1,2) or ToolRegistry.get(manifest.name)
+                or any(not ToolRegistry.get(t) for t in manifest.tools)):
+                continue
             runner = self._create_skill_runner(manifest)
             tool = Tool(
                 name=manifest.name,

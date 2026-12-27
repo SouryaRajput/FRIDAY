@@ -10,6 +10,9 @@ kittenml @ git+https://github.com/KittenML/KittenTTS.git@5802f6b956844919ecf210f
 # AI & LLM APIs
 groq
 requests
+websocket-client
+psutil>=5.9
+urllib3>=2.0
 sentence-transformers
 
 # Environment
@@ -17,6 +20,7 @@ python-dotenv
 
 # Desktop UI & GUI
 PyQt6
+dbus-next; sys_platform == "linux"
 
 # Web Search & OCR
 ddgs

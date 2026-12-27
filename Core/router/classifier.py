@@ -162,7 +162,6 @@ class FastIntentClassifier:
     Syntactic and semantic classifier for ultrafast intent triage.
     """
 
-    SCREEN_READ = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?(read|describe|look at|check|inspect|analyze) (?:(?:the|my|this|current) )?(?:screen|display)\b")
     SCREEN_REFERENCE = re.compile(r"\b(?:on|from) (?:(?:the|my|this|your|current) )?(?:screen|display)\b")
     SCREEN_QUESTION = re.compile(r"\b(?:what|why|how|fix|repair|resolve|troubleshoot|read|see|tell|check|look|inspect|analyze|describe|explain|help)\b")
     SCREEN_CLICK = re.compile(r"^(?:(?:can|could|would) you )?(?:please )?click (?:on )?(.+?)(?: on (?:(?:the|my|this) )?screen)?[.?!]*$")
@@ -286,6 +285,22 @@ class FastIntentClassifier:
         lower = clean.lower()
         words = lower.split()
 
+        scroll = re.fullmatch(r"(?:(?:could|can|would) you )?(?:please )?scroll (up|down)(?: (?:a bit|please))?[.!?]*", lower)
+        if scroll:
+            return dict(mode="FAST", category="screen", fast_path_action="scroll",
+                        task_spec={"target": scroll[1]}, confidence=1.0,
+                        duration_ms=(time.perf_counter()-t0)*1000)
+
+        from Core.workstation import ram_question
+        if ram_question(clean):
+            return dict(mode="FAST",category="workstation",fast_path_action="ram_report",
+                        task_spec={},confidence=1.0,duration_ms=(time.perf_counter()-t0)*1000)
+        from agents.mission import kind
+        workflow = kind(clean)
+        if workflow:
+            return dict(mode="COMPLEX", category="mission", fast_path_action=workflow,
+                        task_spec={"goal": clean}, confidence=1.0, duration_ms=(time.perf_counter()-t0)*1000)
+
         click = self.SCREEN_CLICK.fullmatch(lower)
         if click and not re.search(r"://|\band (?:then|click|type|press|submit)\b", click[1]):
             target = clean[click.start(1):click.end(1)].strip()
@@ -297,18 +312,22 @@ class FastIntentClassifier:
                     "task_spec": {"target": target}, "confidence": 0.98,
                     "duration_ms": (time.perf_counter() - t0) * 1000,
                 }
-        screen_request = self.SCREEN_READ.match(lower)
+        from Core.screen_reader import SCREEN_READ, document_request, visible_screen_request
+
+        screen_request = SCREEN_READ.match(clean)
         if re.fullmatch(r"(?:continue|resume) (?:the )?screen (?:repair|troubleshooting)[.?!]*", lower):
             return {
                 "mode": "FAST", "category": "screen", "fast_path_action": "repair",
                 "task_spec": {"resume": True}, "confidence": 0.98,
                 "duration_ms": (time.perf_counter() - t0) * 1000,
             }
-        if screen_request or (self.SCREEN_REFERENCE.search(lower) and self.SCREEN_QUESTION.search(lower)):
+        if visible_screen_request(clean) or document_request(clean) or (
+            self.SCREEN_REFERENCE.search(lower) and self.SCREEN_QUESTION.search(lower)
+        ):
             action = "inspect"
             if self.SCREEN_REPAIR.search(lower):
                 action = "repair"
-            elif screen_request and screen_request[1] == "read":
+            elif screen_request and screen_request[1].lower() == "read":
                 action = "read"
             return {
                 "mode": "FAST", "category": "screen",
@@ -611,6 +630,15 @@ class FastIntentClassifier:
                 "confidence": confidence,
                 "duration_ms": (time.perf_counter() - t0) * 1000
             }
+
+        # An explicit workspace or file reference in an instruction warrants
+        # tool planning even when its verb has never appeared in a command.
+        if re.search(r"\b(?:this|the current|our|my) (?:folder|workspace|directory|project|repository|repo)\b|\b[\w-]+\.(?:csv|json|txt|md|py|ts|js|pdf)\b", lower) and not re.match(
+            r"^(?:i |we |it |explain |tell me about |do not |don't |never |imagine |suppose )", stripped_cmd
+        ):
+            return dict(mode="COMPLEX",category="mission",fast_path_action="general",
+                        task_spec={"goal":clean},confidence=0.91,
+                        duration_ms=(time.perf_counter()-t0)*1000)
 
         # 6. Default to Fast conversational response with moderate confidence
         return {

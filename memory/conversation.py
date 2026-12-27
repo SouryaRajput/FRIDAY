@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from tools.summarizer import summarize_conversation
+from memory.live_context import active_chat
 
 lock = threading.Lock()
 
@@ -47,6 +48,8 @@ def _save_meta():
         pass
 
 def load_session():
+    if chat := active_chat.get():
+        return chat.recent()
     if not SESSION_FILE.exists():
         return []
     try:
@@ -68,6 +71,9 @@ def save_session(history):
 
 def reset_session():
     """Clear conversation history and active task metadata."""
+    if chat := active_chat.get():
+        chat.reset()
+        return
     global conversation_summary, active_task_summary
     conversation_summary = ""
     active_task_summary = ""
@@ -127,6 +133,9 @@ Snippet:
         print("[ACTIVE TASK TRACKER ERROR]", e)
 
 def add_user_message(text):
+    if chat := active_chat.get():
+        chat.add("user", text)
+        return
     if not text or not str(text).strip():
         return
     with lock:
@@ -144,6 +153,9 @@ def add_user_message(text):
     trim_history()
 
 def add_assistant_message(text):
+    if chat := active_chat.get():
+        chat.add("assistant", text)
+        return
     if not text or not str(text).strip():
         return
     with lock:
@@ -165,6 +177,9 @@ def add_assistant_message(text):
 
 def record_exchange(user_text, assistant_text):
     """Save a tool exchange together so the next turn sees both sides."""
+    if chat := active_chat.get():
+        chat.add_exchange(user_text, assistant_text)
+        return
     with lock:
         history = load_session()
         topic = extract_topic(user_text)
@@ -177,6 +192,8 @@ def record_exchange(user_text, assistant_text):
 
 
 def get_history():
+    if chat := active_chat.get():
+        return chat.history()
     with lock:
         _load_meta()
         history = load_session()

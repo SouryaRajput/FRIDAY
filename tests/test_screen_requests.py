@@ -9,6 +9,8 @@ from PIL import Image
 from Core.action_engine import _click_hyprland, click_visible_label
 from Core.router.hybrid_router import router
 
+SCREEN_SUMMARY = "can you give a crisp summary of all the concepts on my screen?"
+
 
 @pytest.mark.parametrize(("utterance", "action"), [
     ("Can I fix the error on screen?", "repair"),
@@ -17,6 +19,8 @@ from Core.router.hybrid_router import router
     ("Continue screen repair", "repair"),
     ("Could you please look at my display?", "inspect"),
     ("What's on my screen?", "inspect"),
+    (SCREEN_SUMMARY, "inspect"),
+    ("Summarize my screen.", "inspect"),
     ("Could you please read my screen?", "read"),
     ("Please click the Retry button on my screen.", "click"),
 ])
@@ -32,17 +36,18 @@ def test_general_screen_questions_do_not_trigger_capture():
     assert router.route("How do OLED screens work?").category != "screen"
 
 
-def test_spoken_error_uses_current_ocr_before_replying(tmp_path):
+@pytest.mark.parametrize("question", ["What is causing the error on screen?", SCREEN_SUMMARY])
+def test_screen_read_uses_current_ocr_before_replying(tmp_path, question):
     from voice import pipeline
 
     screenshot = tmp_path / "screen.png"
     Image.new("RGB", (100, 100)).save(screenshot)
-    question = "What is causing the error on screen?"
     evidence = "Error: could not open /tmp/report.pdf (EACCES)"
     reply = "The app can't open the report because it lacks permission."
     speech = Mock()
     with (
         patch.object(pipeline, "capture_screen", return_value=str(screenshot)) as capture,
+        patch("Core.controls.endpoint", return_value=tmp_path) as browser_endpoint,
         patch.object(pipeline, "speak_audio") as acknowledge,
         patch.object(pipeline, "extract_text", return_value=evidence) as ocr,
         patch.object(pipeline, "observe"),
@@ -61,11 +66,12 @@ def test_spoken_error_uses_current_ocr_before_replying(tmp_path):
         pipeline.handle_speech_recognized(question)
 
     capture.assert_called_once_with()
+    browser_endpoint.assert_not_called()
     acknowledge.assert_called_once_with("Checking that.")
     ocr.assert_called_once_with(str(screenshot))
     generic_chat.assert_not_called()
     payload = json.loads(complete.call_args.kwargs["messages"][-1]["content"])
-    assert payload == {"question": question, "screenshot_ocr": evidence}
+    assert payload == {"question": question, "scope": "current visible material", "material": evidence}
     remember.assert_called_once_with(question, reply)
     speech.assert_called_once_with(reply)
     speech_queue.put.assert_called_once_with(reply)

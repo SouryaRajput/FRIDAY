@@ -6,6 +6,7 @@ system:
     - "hey friday"
 
 voice:
+  backend: gemini-live
   rate: 16000
   channels: 1
   vad_aggressiveness: 3
@@ -14,6 +15,13 @@ voice:
   auto_sleep_idle_timeout: 15
   auto_sleep_followup_timeout: 15
   mute_duration_after_speech: 0.25
+
+live_coach:
+  screen_interval: 1.5
+  camera_interval: 2
+  requests_per_minute: 6
+  requests_per_session: 60
+  model: gemini-3.5-flash-lite
 
 ai:
   models:
