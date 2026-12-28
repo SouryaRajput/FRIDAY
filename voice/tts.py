@@ -724,10 +724,10 @@ def stop_speaking():
     _close_cartesia_streams()
 
 
-def speak_audio(text, pause_ms=0, *, continuations=None):
+def speak_audio(text, pause_ms=0, *, continuations=None, prefer_live=True):
     if capture_task_speech(text):
         return
-    if live_voice is not None:
+    if prefer_live and live_voice is not None:
         live_voice.announce(text)
         return
     text = verbalize_quantities(text)

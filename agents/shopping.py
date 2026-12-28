@@ -26,6 +26,77 @@ def requested(text, context=None):
     )
 
 
+def read_cart(cancelled=lambda: False, *, on_wait=None):
+    """Read the existing browser session without adding items or guessing the cart state."""
+    import webbrowser
+
+    from agents.mission import Blocked
+
+    if cancelled():
+        return ""
+    try:
+        _command("shop_read")
+    except Blocked as exc:
+        if "browser check" in str(exc).casefold():
+            message = str(exc)
+        else:
+            if cancelled():
+                return ""
+            if not webbrowser.open(SITE + "/cart/"):
+                return "I couldn't open the browser to read your Robu cart."
+            message = ("I opened your Robu cart. Select the Robu tab and click FRIDAY Tab Control "
+                       "in the browser toolbar once.")
+        if on_wait is None:
+            return message
+        on_wait(message + " I'll continue as soon as the browser is ready.")
+        deadline = time.monotonic() + 90
+        while not cancelled():
+            if time.monotonic() >= deadline:
+                return "The Robu tab didn't connect to FRIDAY before the cart check expired."
+            time.sleep(0.75)
+            try:
+                _command("shop_read")
+            except Blocked:
+                continue
+            break
+        if cancelled():
+            return ""
+
+    try:
+        with desktop_turn() as acquired:
+            if not acquired:
+                return BUSY
+            if cancelled():
+                return ""
+            page = _command("shop_read")
+            if page.get("path", "").rstrip("/") != "/cart":
+                if cancelled():
+                    return ""
+                _command("shop_cart")
+            deadline = time.monotonic() + 4
+            while not cancelled():
+                if page.get("path", "").rstrip("/") == "/cart":
+                    if page.get("empty"):
+                        return "Your Robu cart is empty."
+                    if rows := page.get("rows"):
+                        items = []
+                        for row in rows[:12]:
+                            name = row.get("name") or row["path"].strip("/").rsplit("/", 1)[-1].replace("-", " ")
+                            items.append(f"{row['quantity']} × {filtered(name)}")
+                        total = filtered(page["total"]) if page.get("total") else ""
+                        suffix = f" The displayed total is {total}." if total else ""
+                        if len(rows) > 12:
+                            suffix += f" There are {len(rows) - 12} more item lines."
+                        return "Your Robu cart contains " + ", ".join(items) + "." + suffix
+                if time.monotonic() >= deadline:
+                    return "I opened the Robu cart, but couldn't verify the items on the page."
+                time.sleep(0.2)
+                page = _command("shop_read")
+            return ""
+    except Blocked as exc:
+        return str(exc)
+
+
 def _plan(instructions, data):
     from Core.providers import default_gateway
 

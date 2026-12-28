@@ -172,7 +172,8 @@ def attach_image(path):
 
 
 class Broker:
-    def __init__(self):
+    def __init__(self, *, automatic_windows=True):
+        self.automatic_windows = automatic_windows
         self.enabled = False
         self.lock = threading.RLock()
         self.current = None
@@ -237,9 +238,10 @@ class Broker:
             }
             self.recent = [row for row in self.recent if row["id"] != turn.identifier][-7:]
             self.recent.append(payload)
-        if not display or SILENT.search(turn.request):
+        explicit = not automatic or bool(EXPLICIT.search(turn.request))
+        if not display or SILENT.search(turn.request) or (not explicit and not self.automatic_windows):
             return False
-        return self.submit(payload, turn=turn, explicit=not automatic or bool(EXPLICIT.search(turn.request)))
+        return self.submit(payload, turn=turn, explicit=explicit)
 
     def latest(self):
         with self.lock:
@@ -372,7 +374,7 @@ class Broker:
             self.directory.cleanup()
 
 
-broker = Broker()
+broker = Broker(automatic_windows=False)
 atexit.register(broker.close)
 
 

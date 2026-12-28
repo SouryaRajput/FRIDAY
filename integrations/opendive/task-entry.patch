@@ -1,5 +1,5 @@
 diff --git a/app/main.js b/app/main.js
-index de43e60..739957a 100644
+index de43e60..0d8ed98 100644
 --- a/app/main.js
 +++ b/app/main.js
 @@ -141,8 +141,10 @@ let systemLocale = "en";
@@ -67,7 +67,24 @@ index de43e60..739957a 100644
          !(await guard.approve({
            step: { action: "cua", text: description },
            signal,
-@@ -2671,7 +2684,7 @@ function connect(guideOnly = guide) {
+@@ -2380,7 +2393,7 @@ async function execute(steps, localOnly, resolveStep, batch) {
+     };
+     if (a === "visit") {
+       const explicit = localOnly || webCommand(spoken(goal))?.text === s.text;
+-      if (resolveStep || !explicit) await reviewAction(s);
++      if (fridaySocket || resolveStep || !explicit) await reviewAction(s);
+       dispatch();
+       await openWebsite(cua, s.text, signal, (url) => shell.openExternal(url));
+       if (localOnly) return "Website requested · " + new URL(s.text).hostname;
+@@ -2493,6 +2506,7 @@ async function execute(steps, localOnly, resolveStep, batch) {
+       continue;
+     }
+     if (a === "open") {
++      if (fridaySocket) await reviewAction(s);
+       dispatch();
+       await openProgram(s.text, checkFocus);
+       if (!localOnly) await guard.settle(220);
+@@ -2671,7 +2685,7 @@ function connect(guideOnly = guide) {
      !bound &&
      config.autoBrowser === true &&
      !localModel;
@@ -76,7 +93,34 @@ index de43e60..739957a 100644
    const note = config.memories?.[providerScope(mode, model)];
    const session = createAgent(key, bound?.browser ? temporaryBrowser : cua, {
      tr,
-@@ -3615,6 +3628,10 @@ function windowFor(file, options) {
+@@ -3442,14 +3456,15 @@ async function submit(event, input, previous, inserting = false, reference) {
+   }
+   if (studio.running()) return status(tr("Apps & tools is busy."));
+   if (waylandOnly) return waylandCommand(event, input);
++  const fromFriday = Boolean(fridaySocket && !event);
+   const command =
+-    previous || inserting
++    fromFriday || previous || inserting
+       ? undefined
+       : numberCommand(input, numbers.active, config.language);
+   if (command === undefined) numbers.clear();
+   let step = inserting
+     ? { action: "type", text: input }
+-    : previous
++    : fromFriday || previous
+       ? null
+       : command === undefined
+         ? shortcuts.match(input, config.language)
+@@ -3469,7 +3484,7 @@ async function submit(event, input, previous, inserting = false, reference) {
+     step = null;
+   const target =
+     !previous && !targetWindow && !step && pointTarget(input, config.language);
+-  const saved = !inserting && !previous && !targetWindow && isWorkflow(input);
++  const saved = !fromFriday && !inserting && !previous && !targetWindow && isWorkflow(input);
+   const oneOffGuide =
+     !guide &&
+     !voice &&
+@@ -3615,6 +3630,10 @@ function windowFor(file, options) {
      },
      ...options,
    });
@@ -87,17 +131,17 @@ index de43e60..739957a 100644
    win.setAlwaysOnTop(true, "floating");
    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-@@ -3805,6 +3822,9 @@ else
+@@ -3805,6 +3824,9 @@ else
          console.warn("Could not read preferences. Using defaults.");
        }
      }
 +    if (fridaySocket) {
-+      config = { ...config, reviewMode: "matters", speakReplies: false };
++      config = { ...config, reviewMode: "all", speakReplies: false };
 +    }
      locale = resolveLocale(config.uiLanguage, systemLocale);
      session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
        if (
-@@ -3889,22 +3909,24 @@ else
+@@ -3889,22 +3911,24 @@ else
      // XWayland only sees keys while one of its own windows has focus, so a
      // shortcut registered here would look set up and then do nothing.
      shortcut =
@@ -132,7 +176,7 @@ index de43e60..739957a 100644
      // macOS activates the app on its first launch. That must not reveal a
      // login start; a later Dock click still opens the bar.
      app.on("activate", () => {
-@@ -3959,13 +3981,26 @@ else
+@@ -3959,13 +3983,26 @@ else
          require("./mcp-server")
            .start(mcpDesktop())
            .catch(() => app.exit(1));

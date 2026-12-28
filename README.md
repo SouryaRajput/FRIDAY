@@ -171,6 +171,10 @@ and `gemini-4-live`. Install the pinned checkout with
 `${XDG_DATA_HOME:-$HOME/.local/share}/friday/opendive`. Set
 `FRIDAY_OPENDIVE_PATH` to point to a different pinned checkout.
 
-FRIDAY shows desktop action reviews in its own task card and accepts explicit
-approval or refusal by voice or text. Ask FRIDAY to stop the desktop task to
-cancel it. The `/watch` workflow still handles live screen and camera coaching.
+FRIDAY performs routine desktop actions without prompting. It asks before
+potentially dangerous or uncertain actions, including purchases, sending or
+publishing content, changes to security settings, and destructive edits.
+Review details appear in the terminal, and you can approve, refuse, or cancel
+by voice or text. Desktop tasks run without opening a FRIDAY window. Floating
+results appear when explicitly requested. The `/watch` workflow still handles
+live screen and camera coaching.

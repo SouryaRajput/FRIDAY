@@ -11,8 +11,12 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from Core.router.gemini_decision import desktop_action_risk
 
 PIN = "f902472130edf2be271bdb94e4d5bdbda96ddf56"
+REVIEW_EFFECTS = {"pay", "delete", "run", "send", "record", "agree"}
 
 @dataclass
 class DesktopReview:
@@ -48,6 +52,21 @@ def _return_from_review(target, reviewer_pid):
         )
         return output.strip() == "ok" and _hyprland_focus().get("address") == address
     except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _ordinary_site_visit(proposal, goal):
+    if proposal.get("action") != "visit" or proposal.get("incomplete"):
+        return False
+    try:
+        address = urlsplit(proposal.get("detail", ""))
+        host = address.hostname
+        return bool(
+            address.scheme in {"http", "https"} and host and address.netloc.lower() == host
+            and address.path in {"", "/"} and not address.query and not address.fragment
+            and re.search(rf"(?<![\w.-]){re.escape(host)}(?:[.!?,](?=\s|$)|(?![\w.-]))", goal, re.I)
+        )
+    except (ValueError, TypeError):
         return False
 
 
@@ -101,10 +120,25 @@ class OpenDive:
             pending.resolved.set()
             return True
 
-    def _review(self, event, cancel, deadline):
+    def _authorize(self, event, goal, cancel, deadline):
+        if cancel.is_set() or time.monotonic() >= deadline:
+            return False
+        target = _hyprland_focus()
+        proposal = event.get("proposal")
+        if (isinstance(proposal, dict) and not proposal.get("incomplete")
+                and proposal.get("kind") not in REVIEW_EFFECTS and proposal.get("effect") not in REVIEW_EFFECTS
+                and proposal.get("action") not in {"record", "permission"}):
+            if _ordinary_site_visit(proposal, goal):
+                return True
+            foreground = {key: target.get(key) for key in ("class", "title") if target.get(key)}
+            risk = desktop_action_risk(self.key, goal, proposal, foreground)
+            if risk and risk[0] == "routine" and risk[1] >= 0.88:
+                return not cancel.is_set() and time.monotonic() < deadline
+        return self._review(event, target, cancel, deadline)
+
+    def _review(self, event, target, cancel, deadline):
         action_id = "desktop-" + uuid.uuid4().hex
         description = event.get("description", "Desktop action")[:600]
-        target = _hyprland_focus()
         pending = DesktopReview(action_id, description)
         with self.lock:
             self.pending = pending
@@ -165,7 +199,7 @@ class OpenDive:
                         result = "OpenDive could not start in this desktop session."
                         return
                     client.sendall((json.dumps({"goal": goal, "context": context}, ensure_ascii=False) + "\n").encode())
-                    result = self._receive(client, cancel)
+                    result = self._receive(client, cancel, goal)
         except (OSError, ValueError, subprocess.SubprocessError):
             result = "The local OpenDive connection failed."
         finally:
@@ -195,7 +229,7 @@ class OpenDive:
                 cancel.wait(0.1)
         return False
 
-    def _receive(self, client, cancel):
+    def _receive(self, client, cancel, goal=""):
         client.settimeout(0.25)
         pending = b""
         deadline = time.monotonic() + 240
@@ -223,11 +257,14 @@ class OpenDive:
                         last_status = message
                         self.status(message[:200])
                 elif event.get("type") == "approval":
-                    approved = self._review(event, cancel, deadline)
+                    approved = self._authorize(event, goal, cancel, deadline)
                     if cancel.is_set():
                         return ""
                     decision = {"approval": event["id"], "allowed": approved}
-                    client.sendall((json.dumps(decision) + "\n").encode())
+                    try:
+                        client.sendall((json.dumps(decision) + "\n").encode())
+                    except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                        return "The desktop session closed before it received the approval response."
                 elif event.get("type") == "result":
                     return "\n".join(str(event[field])[:5000] for field in ("state", "message", "notice")
                                      if event.get(field))

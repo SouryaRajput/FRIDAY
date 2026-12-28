@@ -19,12 +19,21 @@ function start(path, { submit, stop, unavailable }) {
     client.end();
   }
 
-  function approve({ step, item, kind, signal }) {
+  function approve({ step, item, kind, signal, permissionOnly }) {
     if (!client || finished || signal?.aborted || pending) return Promise.resolve(false);
     const action = step.action.replaceAll("_", " ");
     const detail = step.text || item?.name ||
       (Number.isFinite(step.x) && Number.isFinite(step.y) ? `${step.x / 10}%, ${step.y / 10}% of the screen` : "");
     const description = [action, kind, detail].filter(Boolean).join(" · ").slice(0, 600);
+    const proposal = {
+      action: permissionOnly ? "permission" : step.action,
+      kind,
+      effect: step.effect,
+      role: item?.role,
+      name: item?.name?.slice(0, 240),
+      detail: detail.slice(0, 4600),
+      incomplete: detail.length > 4600 || Boolean(item?.name?.length > 240),
+    };
     return new Promise((resolve) => {
       const id = ++counter;
       function complete(allowed) {
@@ -35,10 +44,10 @@ function start(path, { submit, stop, unavailable }) {
         resolve(allowed === true && !signal?.aborted);
       }
       function abort() { complete(false); }
-      const timer = setTimeout(abort, 62000);
+      const timer = setTimeout(abort, 75000);
       pending = { id, complete };
       signal?.addEventListener("abort", abort, { once: true });
-      send({ type: "approval", id, description });
+      send({ type: "approval", id, description, proposal });
     });
   }
 

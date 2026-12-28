@@ -236,6 +236,7 @@ function interact({op, target, value, file, url, observed}) {
     const rows = [...document.querySelectorAll(".woocommerce-cart-form__cart-item, .wc-block-cart-items__row")]
       .map(row => ({
         path:pathOf(row.querySelector(".product-name a, a.wc-block-components-product-name")?.href),
+        name:row.querySelector(".product-name a, a.wc-block-components-product-name")?.innerText.trim().slice(0,180),
         quantity:Number(row.querySelector("input.qty, input.wc-block-components-quantity-selector__input")?.value)
       })).filter(row => row.path && row.quantity > 0);
     const total = document.querySelector(".order-total .amount, .wc-block-components-totals-footer-item .wc-block-components-totals-item__value");

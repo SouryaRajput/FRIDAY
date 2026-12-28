@@ -64,6 +64,9 @@ class Turn:
     tool_called: bool = False
     played: bool = False
     input_finished: bool = False
+    completed_audio: bytes | None = None
+    recovery_attempted: bool = False
+    recovered_reply: str = ""
     local_reply: str = ""
     decided_request: str = ""
     heard: str = ""
@@ -77,7 +80,7 @@ class Turn:
 class GeminiLive:
     def __init__(self, api_key, *, dispatch, transcript, audio_start, turn_done, error, input_rate=16000,
                  context=lambda: {}, expire=lambda: False, force_local=lambda _: False,
-                 first_reply_timeout=7.0, follow_lookup=None, local_control=None, decision=None):
+                 first_reply_timeout=7.0, follow_lookup=None, local_control=None, decision=None, recover_speech=None, recovered_voice=None):
         self.api_key = api_key
         self.dispatch = dispatch
         self.transcript = transcript
@@ -91,6 +94,8 @@ class GeminiLive:
         self.follow_lookup = follow_lookup
         self.local_control = local_control
         self.decision = decision
+        self.recover_speech = recover_speech
+        self.recovered_voice = recovered_voice
         self.first_reply_timeout = first_reply_timeout
         self.sequence = itertools.count()
         self.work = queue.PriorityQueue(maxsize=8)
@@ -127,7 +132,9 @@ class GeminiLive:
             self.cancel(turn)
             self.error("Gemini Live fell behind the microphone. Please try again.")
 
-    def finish_audio(self, turn):
+    def finish_audio(self, turn, audio=None):
+        if turn is not None:
+            turn.completed_audio = audio
         self.push_audio(turn, b"")
 
     def submit_text(self, text):
@@ -444,6 +451,21 @@ class GeminiLive:
                 elif not answer:
                     raise TimeoutError("Gemini Live completed the turn without a reply")
 
+    def _recover_spoken_turn(self, turn):
+        if (not self.recover_speech or turn.text is not None or turn.announcement
+                or turn.tool_called or turn.played or turn.cancelled.is_set()
+                or turn.recovery_attempted or not turn.completed_audio):
+            return False
+        turn.recovery_attempted = True
+        recovered = self.recover_speech(turn.completed_audio, turn.cancelled)
+        if not recovered or turn.cancelled.is_set():
+            return False
+        request, result = recovered
+        self.transcript(request, result.get("reply", ""), result, True)
+        if result.get("reply") and not result.get("silent"):
+            turn.recovered_reply = result["reply"]
+        return True
+
     def _run(self):
         while not self.closed.is_set():
             try:
@@ -481,6 +503,8 @@ class GeminiLive:
                         if turn.cancelled.is_set():
                             break
                         self._disconnect()
+                        if self._recover_spoken_turn(turn):
+                            break
                         if not attempt and not turn.tool_called and not turn.played:
                             logger.info("Reconnecting Gemini Live after a failure during %s", phase)
                             continue
@@ -517,4 +541,7 @@ class GeminiLive:
                     self.active = None
                     turn.done.set()
                 self.turn_done(turn.cancelled.is_set())
+                if turn.recovered_reply and not turn.cancelled.is_set():
+                    speak = self.recovered_voice or self.announce
+                    speak(turn.recovered_reply)
         self._disconnect()

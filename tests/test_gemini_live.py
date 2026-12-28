@@ -372,3 +372,42 @@ def test_spoken_decision_uses_transcript_before_speaking(monkeypatch):
         assert not played
     finally:
         client.close()
+
+
+def test_spoken_reply_timeout_recovers_completed_audio_without_replay(monkeypatch):
+    class TimeoutSocket(FakeSocket):
+        def recv(self):
+            try:
+                return super().recv()
+            except StopIteration:
+                raise gemini_live.websocket.WebSocketTimeoutException()
+
+    attempted = []
+    errors = []
+    complete = threading.Event()
+    pcm = b"\x01\x02" * 512
+
+    def connect(*args, **kwargs):
+        attempted.append("socket")
+        return TimeoutSocket([])
+
+    def recover(audio, cancelled):
+        assert audio == pcm and not cancelled.is_set()
+        attempted.append("recovered")
+        return "Check my cart", {"reply": "The cart is empty.", "dispatched": True}
+
+    monkeypatch.setattr(gemini_live.websocket, "create_connection", connect)
+    client = gemini_live.GeminiLive(
+        "fake", dispatch=lambda *a: None, transcript=lambda *a: None, audio_start=lambda: None,
+        turn_done=lambda _: None, error=errors.append, recover_speech=recover,
+        recovered_voice=lambda reply: (attempted.append(reply), complete.set()),
+    )
+    try:
+        turn = client.begin_audio()
+        client.push_audio(turn, pcm)
+        client.finish_audio(turn, pcm)
+        assert complete.wait(2)
+        assert attempted == ["socket", "recovered", "The cart is empty."]
+        assert not errors
+    finally:
+        client.close()

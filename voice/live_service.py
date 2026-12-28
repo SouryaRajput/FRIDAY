@@ -57,7 +57,7 @@ def _is_robust_local(request, chat):
     ))
 
 
-def _dispatch_request(key, request, spoken, cancelled, chat, close_chat, *, follow_lookup=False):
+def _dispatch_request(key, request, spoken, cancelled, chat, close_chat, *, follow_lookup=False, allow_live=True):
     from agents.background import BackgroundManager
     from agents.shopping import requested
     from voice.pipeline import handle_speech_recognized
@@ -79,7 +79,7 @@ def _dispatch_request(key, request, spoken, cancelled, chat, close_chat, *, foll
 
     shopping = requested(request, {"recent_turns": chat.recent()})
     known = follow_lookup or _is_robust_local(request, chat)
-    if not known:
+    if allow_live and not known:
         context = chat.context()
         context["recent_turns"] = context["recent_turns"][-4:]
         decision = classify_intent(key, request, context=context)
@@ -127,7 +127,7 @@ def run_live_voice(headless, terminal_ui):
     from voice.audio_engine import listen
     from voice.gemini_live import GeminiLive, MODEL
     from voice.pipeline import _send_to_ui, print_friday_response
-    from voice.tts import set_live_voice
+    from voice.tts import set_live_voice, speak_audio
     from Core.live_coach import LiveCoach, stop_request, watch_request
     from Core.opendive import OpenDive
     from desktop.ipc import get_engine_sender
@@ -175,12 +175,9 @@ def run_live_voice(headless, terminal_ui):
 
     def desktop_approval(action_id, description):
         if description is None:
-            get_engine_sender().send("approval_request", action_id=action_id, closed=True)
             return
-        get_engine_sender().send("approval_request", action_id=action_id,
-                                 command=description, reason="FRIDAY desktop action")
         terminal_ui.print_transcript(f"FRIDAY needs approval · {description}")
-        live.announce("A desktop action is waiting for your approval in FRIDAY.")
+        live.announce("I need your approval for a potentially sensitive desktop action. Check the terminal, then tell me whether to proceed.")
 
     desktop_use = OpenDive(key, desktop_reply, desktop_status, approval=desktop_approval)
 
@@ -223,6 +220,31 @@ def run_live_voice(headless, terminal_ui):
         if cancelled.is_set() or not decision:
             return None
         intent, confidence = decision
+        if intent == "robu_cart_read":
+            domains = {domain.lower() for domain in re.findall(r"\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b", request, re.I)}
+            if domains - {"robu.in", "www.robu.in"}:
+                return None
+            from agents.shopping import read_cart
+
+            if spoken:
+                terminal_ui.print_transcript(f"You: {request}")
+                _send_to_ui("user", request)
+            generation = chat.generation
+
+            def read():
+                try:
+                    reply = read_cart(
+                        lambda: cancelled.is_set() or chat.generation != generation,
+                        on_wait=desktop_reply,
+                    )
+                except (OSError, ValueError, KeyError, TypeError):
+                    reply = "I couldn't verify the contents of your Robu cart."
+                if reply and not cancelled.is_set() and chat.generation == generation:
+                    chat.add_exchange(request, reply)
+                    desktop_reply(reply)
+
+            threading.Thread(target=read, name="friday-cart-read", daemon=True).start()
+            return {"silent": True, "dispatched": True}
         if intent not in {"desktop", "desktop_stop", "desktop_allow", "desktop_deny"}:
             return None
         if spoken:
@@ -321,6 +343,22 @@ def run_live_voice(headless, terminal_ui):
         if not state.WAKE_TRIGGERED and sm.current in (AgentState.PROCESSING, AgentState.SPEAKING):
             sm.transition(AgentState.LISTENING)
 
+    def recover_speech(audio, cancelled):
+        from voice.stt import resolve_transcript
+
+        request, _ = resolve_transcript(audio)
+        if not request or cancelled.is_set():
+            return None
+        logger.info("Recovered a spoken turn with speech-to-text after Gemini Live timed out")
+        if handle_watch(request):
+            terminal_ui.print_transcript(f"You: {_without_wake_name(request)}")
+            _send_to_ui("user", _without_wake_name(request))
+            return request, {"silent": True, "dispatched": True}
+        result = desktop_decision(request, True, cancelled)
+        if result is None and not cancelled.is_set():
+            result = _dispatch_request(key, request, True, cancelled, chat, clear_chat, allow_live=False)
+        return request, result or {"silent": True}
+
     coach = LiveCoach(key, config.get("live_coach", {}), watch_status, coaching_reply,
                       cancel_coaching_speech)
     live = GeminiLive(
@@ -331,6 +369,8 @@ def run_live_voice(headless, terminal_ui):
         follow_lookup=lambda text, spoken, cancelled: dispatch(text, spoken, cancelled, follow_lookup=True),
         local_control=watch_control,
         decision=desktop_decision,
+        recover_speech=recover_speech,
+        recovered_voice=lambda reply: speak_audio(reply, prefer_live=False),
     )
 
     def watch_ipc(message):
@@ -385,7 +425,7 @@ def run_live_voice(headless, terminal_ui):
                     if turn is not None and not turn.cancelled.is_set() and not turn.done.is_set():
                         visuals.broker.invalidate()
                         sm.transition(AgentState.PROCESSING)
-                        live.finish_audio(turn)
+                        live.finish_audio(turn, audio)
                         if turn.done.is_set() and sm.current == AgentState.PROCESSING:
                             sm.transition(AgentState.LISTENING)
                 elif woke:
