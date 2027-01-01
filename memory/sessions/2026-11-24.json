@@ -1,0 +1,82 @@
+[
+  {
+    "role": "user",
+    "content": "How much is the Qualcomm SOC cost?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Qualcomm SoCs range from 20 to 180 dollars.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "help me",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I can help you build your website portfolio.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "How much is the Qualcomm SOC cost?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Qualcomm SoCs range from 20 to 180 dollars.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "help me",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I can help you build your website portfolio.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "How much is the Qualcomm SOC cost?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Qualcomm SoCs range from 20 to 180 dollars.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "how's it going?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Good, just hanging out here. What\u2019s on your mind?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "I was thinking of doing something crazy and fun but",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Oh, I love that energy! But you trailed off... what\u2019s the crazy idea?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Yes.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Well, that\u2019s a bit of a non-answer, but I\u2019ll take it! So, what\u2019s the actual plan?",
+    "topic": "general"
+  }
+]

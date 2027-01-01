@@ -1,38 +1,23 @@
-import pytesseract
 from PIL import Image
 import base64
 import requests
 import os
-import shutil
-
-_tesseract_bin = shutil.which("tesseract")
-if not _tesseract_bin:
-    for _candidate in ["/usr/bin/tesseract", "/usr/local/bin/tesseract", "/opt/local/bin/tesseract", "/opt/homebrew/bin/tesseract"]:
-        if os.path.exists(_candidate):
-            _tesseract_bin = _candidate
-            break
-
-if _tesseract_bin:
-    pytesseract.pytesseract.tesseract_cmd = _tesseract_bin
-
-import re
 
 def extract_text(image_path):
     try:
         from Core.action_engine import extract_text_elements
         elements = extract_text_elements(image_path)
         if elements:
-            raw_text = "\n".join(e["text"] for e in elements if e["text"].strip())
+            lines = {}
+            for index, element in enumerate(elements):
+                lines.setdefault(element.get("line", index), []).append(element["text"])
+            text = "\n".join(" ".join(words) for words in lines.values()).strip()
         else:
-            img = Image.open(image_path)
-            raw_text = pytesseract.image_to_string(img)
-        
-        # Aggressive cleanup of OCR garbage
-        text = re.sub(r'[^a-zA-Z0-9.,?!\'\"\n\-\$ ]+', ' ', raw_text)
-        text = re.sub(r'\n+', '\n', text)
-        text = re.sub(r' +', ' ', text)
-        text = text.strip()
-        
+            import pytesseract
+
+            with Image.open(image_path) as img:
+                text = pytesseract.image_to_string(img, timeout=10).strip()
+
         if len(text) < 3:
             return "No readable text detected on screen."
             

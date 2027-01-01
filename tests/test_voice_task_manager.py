@@ -40,7 +40,11 @@ class VoiceTaskManagerTests(unittest.TestCase):
         self.assertIn("paused", res.lower())
         self.assertEqual(self.store.get_task(task_id)["status"], "paused")
 
-        res = self.manager.handle_voice_control_command("resume task", task_id=task_id)
+        # Keep this in-memory fixture from dispatching a real cloud task during teardown.
+        from unittest.mock import patch
+        with patch("agents.background.BackgroundManager.submit") as submit:
+            res = self.manager.handle_voice_control_command("resume task", task_id=task_id)
+            submit.assert_called_once()
         self.assertIn("resum", res.lower())
         self.assertEqual(self.store.get_task(task_id)["status"], "running")
 

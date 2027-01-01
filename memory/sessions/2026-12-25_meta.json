@@ -1,0 +1,4 @@
+{
+  "summary": "The user is building a low-latency (<1000ms) EDITH-style wearable AI interface using a 3D printed chassis and an ESP32 that offloads processing to a connected computer. The current phase involves sourcing modular, off-the-shelf components from Robu.in, specifically ESP32 boards, Arduino Nanos, ultrasonic sensors, and OLED displays. The user requested the assistant to create a cart on Robu.in but then paused the task to address personal ergonomic issues (wrist pain from typing). The conversation ended with the user mentioning 'Telnet' without clear context, which the assistant requested clarification on.",
+  "active_task": ""
+}

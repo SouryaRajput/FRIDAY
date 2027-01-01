@@ -1,0 +1,107 @@
+[
+  {
+    "role": "assistant",
+    "content": "Welcome back. The team saved 0 findings and completed 0 cycles. 1 drafts are ready for review. Check the team terminal for details and 0 items that need attention.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Where's the OneDraft?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "There is no record of a OneDraft in the current cycle. The team has one draft waiting for review, but the specific draft records are empty, so I can't confirm its content or status.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "What is the one draft ready for my review?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "The one draft ready for your review is a Reel. It is currently in the review state.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Show me the reel.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I can't show you the reel directly, but the records confirm one reel draft is ready for your review in Cycle 4. It is currently in the review state.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "what's new with the team?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Cycle 9 is finished. The team completed six tasks, including monitoring Dubai brokerage channels, maintaining warm-intro packages, and verifying email compliance and social messaging. There are two Reel drafts waiting for your review: Draft ID 1 from Cycle 3 and Draft ID 2 from Cycle 4. No new drafts were produced in Cycle 9.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "What are those two?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Which draft should I open? The review queue has reel 1, reel 2.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Friiday, Open the first drafted reel.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Opening Reel draft 1, version 1, in your video player.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "open, Rheel Raft 2.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Opening Reel draft 2, version 3, in your video player.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "check for new emails on resend.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "<tool_call>\n\n<tool_call>\n{\"name\": \"resend\", \"arguments\": {\"action\": \"list_inbox\", \"limit\": 5}}\n</tool_call>",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Friiday, delete the first reader draft.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I can\u2019t delete the Reel draft directly from here, but I can flag it for removal or archive it if you confirm.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "I want to discard that reel.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "<tool_call>\n{\"name\": \"reel_manager\", \"arguments\": {\"action\": \"delete\", \"reel_id\": 1}}\n</tool_call>",
+    "topic": "general"
+  }
+]

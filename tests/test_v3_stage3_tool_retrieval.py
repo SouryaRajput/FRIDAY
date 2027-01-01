@@ -88,6 +88,6 @@ class TestV3Stage3ToolRetrieval:
         import pytesseract
         cmd = pytesseract.pytesseract.tesseract_cmd
         if shutil.which("tesseract"):
-            assert cmd == shutil.which("tesseract")
+            assert shutil.which(cmd) == shutil.which("tesseract")
         else:
             assert "/opt/local/bin/tesseract" not in cmd or not os.path.exists("/usr/bin/tesseract")

@@ -62,18 +62,21 @@ class TestV3RoutingDecoupling:
         # Ensure speech queue received the response
         assert any("Task 1 paused" in str(call) for call in mock_queue.put.call_args_list)
 
-    @patch("voice.pipeline.speech_queue")
+    @patch("voice.pipeline.speak_audio")
     @patch("agents.background.BackgroundManager.submit")
-    def test_complex_task_submits_to_background_manager(self, mock_submit, mock_queue):
-        """Complex queries immediately acknowledge voice and submit to BackgroundManager."""
-        mock_submit.return_value = "task_test_123"
-
-        handle_speech_recognized("Inspect this repo and run all tests then fix failures")
-
-        # Verify speech queue received the acknowledgment
-        mock_queue.put.assert_called_with("Got it. I'm working on that in the background.")
-        # Verify background submit was called with graph execution mode
+    def test_complex_task_submits_to_background_manager(self, mock_submit, acknowledge):
+        goal = "Inspect this repo and run all tests then fix failures"
+        with (
+            patch("agents.team.service.handle_conversation", return_value=None),
+            patch("agents.team.service.handle_voice", return_value=None),
+            patch("voice.pipeline.observe"),
+            patch("voice.pipeline._send_to_ui"),
+            patch("plugins.plugin_manager.check_fast_command",return_value=None),
+            patch("Core.tv_media.media.handle",return_value=None),
+            patch("memory.conversation.load_session",return_value=[]),
+        ):
+            handle_speech_recognized(goal)
+        acknowledge.assert_called_once_with("On it.")
         mock_submit.assert_called_once()
-        _, kwargs = mock_submit.call_args
-        assert kwargs.get("execution_mode") == "graph"
-        assert "Inspect this repo" in kwargs.get("goal")
+        assert mock_submit.call_args.kwargs["execution_mode"] == "mission"
+        assert mock_submit.call_args.kwargs["goal"] == goal

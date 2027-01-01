@@ -36,7 +36,7 @@ Public `main` includes streaming voice, screen capture and OCR, app and browser 
 ### Voice and interfaces
 
 - **Hands-free conversation** — Say “Friday” or “Hey Friday” on its own for an acknowledgment, or include the request in the same utterance. Vosk can spot wake words locally, with openWakeWord used when a matching model is available. Silero voice activity detection falls back to WebRTC. Microphone pre-roll, adaptive pauses, and echo-aware barge-in help preserve the start and end of a turn.
-- **Streaming speech** — Groq Whisper Large V3 Turbo is the default transcription model in the newer runtime. Speculative transcription can start during a pause, and Cartesia can begin speaking while reply text is still arriving. A newer voice revision starts on a complete phrase, streams follow-on text in the same synthesis context, and expands measurements for speech.
+- **Streaming speech** — Groq Whisper Large V3 Turbo can start transcription during a pause. Kitten TTS 2 Nano starts speaking at the first complete phrase while reply text continues to arrive. FRIDAY expands measurements for speech.
 - **Terminal and desktop** — The terminal accepts typed requests alongside voice and exposes a latency waterfall through `/matrix`. The PyQt6 Liquid Glass desktop displays the animated orb, live transcripts, background task progress, and approval cards.
 
 ### Research, automation, and memory
@@ -55,6 +55,14 @@ Public `main` includes streaming voice, screen capture and OCR, app and browser 
 
 ## Running the development checkout
 
+Say **“Can I fix the error on screen?”** to start a background repair. FRIDAY reads the desktop, inspects visible controls and logs, and can look up public troubleshooting documentation. If it asks you to sign in or identify a project, answer in the same conversation and it will recheck the screen. It asks before consequential clicks. If a repair stops while waiting for input, say **“Continue screen repair”** to pick it back up.
+
+The development voice runtime uses **Gemini 4 Live**. Set `GEMINI_API_KEY` in `.env` and run `bash run_friday.sh`. FRIDAY detects the wake word locally, sends the active microphone turn to Gemini, and plays the streamed audio. Gemini Decision 2 checks proposed task handoffs. FRIDAY handles local actions, Team Mode queries, and approvals, then returns the result through the Live session. The Google AI Studio project tied to the key determines the quota and billing tier. [Gemini API pricing](https://aistudio.google.com/docs/pricing)
+
+Say **“End this chat”** or type `/new-chat` to clear the current conversation and start fresh. FRIDAY keeps the recent turns in memory and updates a short summary in the background. Ten minutes of inactivity also ends the chat. Say **“Show my profile”** to read the saved profile in the terminal. Profile facts about your preferences, work, and projects persist separately.
+
+To use local Kitten TTS or another separately configured voice engine, set `FRIDAY_VOICE_BACKEND=legacy` in `.env`.
+
 Set up the virtual environment and provider keys as above. For the newer voice runtime, add `prompt-toolkit` for the terminal, `vosk` for local keyword spotting, and optionally `openwakeword` or `silero-vad` with their model dependencies. Picovoice is optional with the local spotters. For browser automation, install `playwright` and run `python -m playwright install chromium`. The music player uses `ytmusicapi` and MPV with YouTube URL support.
 
 | Interface | Command from the repository root |
@@ -64,6 +72,32 @@ Set up the virtual environment and provider keys as above. For the newer voice r
 | Scholar and Study Studio | `python -m study.run_study --topic "Quantum Entanglement"` |
 | Client Hunter | `python -m client_hunter.ui.launch` |
 | JEE practice web app | `python -m uvicorn web.app:app` with FastAPI, Uvicorn, and a populated `memory/jee_data.db` |
+
+### Legacy speech recognition
+
+FRIDAY uses Groq Whisper Large V3 Turbo, with lossless FLAC for recordings of four seconds or more. It starts a preview after about 160 ms of detected silence. A transcribed question can finish after 480 ms of silence, ordinary statements after 800 ms, and recognizable unfinished phrases such as “what I’m working on is” after 2.6 seconds. Without a transcript, capture allows 1.5 seconds. These thresholds measure silence after voice detection and exclude reply generation and playback. If speech resumes, it discards that preview and transcribes the complete turn. The terminal `/matrix` separates the VAD pause from transcription and shows which backend answered.
+
+For a local fallback, install `sherpa-onnx==2.0.3` in FRIDAY's Python environment and point `FRIDAY_PARAKEET_MODEL_DIR` at the extracted [Parakeet TDT 0.6B v2 INT8 model](https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8). FRIDAY starts local recognition immediately on a Groq error, or after a 1.35-second wait if Groq is still pending. The fallback uses the full recording and peaks at roughly 1.7 GiB of RAM on the tested CPU. Set `GROQ_STT_FORMAT=wav` to use WAV for all turns.
+
+### Movies, series, and LG webOS
+
+FRIDAY looks for titles included on Netflix, Prime Video, and JioHotstar in your region. Ask “Find me a light mystery series” for up to three matches with a short, spoiler-free premise when Groq is available. Say “Play the second one **on TV**” to choose a match, or “Play Dark season 1 episode 2 **on TV**” to request a specific episode. Each playback request needs its own explicit TV destination.
+
+LG TV control uses `aiowebostv` and requires Python 3.12 or newer. Install it in the FRIDAY Python environment, then add these settings to `.env`.
+
+```dotenv
+TMDB_READ_TOKEN=your_tmdb_api_read_access_token
+FRIDAY_MEDIA_REGION=IN
+FRIDAY_WEBOS_HOST=192.168.1.50
+# Optional for title and episode links, subject to regional and plan coverage
+# WATCHMODE_API_KEY=your_watchmode_api_key
+```
+
+Use your TV's local IP address for `FRIDAY_WEBOS_HOST`. With the TV on and on the same network as FRIDAY, say “Pair the TV” and accept the prompt on the TV. Sign into the streaming apps through the TV. After pairing, you can also say “Pause the TV”, “Resume on TV”, “Set TV volume to 20”, or “Turn off the TV”.
+
+FRIDAY attempts title or episode launch when a compatible provider link is available. Otherwise it opens the streaming app and names the title to select. App support varies by TV, region, and app version. An accepted launch command does not confirm that the video has started.
+
+Title and availability data come from [TMDB](https://www.themoviedb.org/) and [JustWatch](https://www.justwatch.com/). Optional provider links come from [Watchmode](https://www.watchmode.com/).
 
 ## Architecture
 
@@ -81,6 +115,10 @@ flowchart LR
 
 The voice runtime lives in [voice/](voice/), orchestration and screen tools in [Core/](Core/), and background workflows in [agents/](agents/). [desktop/](desktop/) contains the PyQt6 assistant interface, [study/](study/) contains lesson and rendering tools, and [tests/](tests/) contains regression coverage.
 
+## Team Mode
+
+[Set up a goal and create your team](agents/team/README.md). Run `bash run_friday.sh --headless` to keep voice and Team Mode available without the interactive FRIDAY terminal. Use `python -m agents.team --help` from another terminal in the same Python environment.
+
 ## Tests
 
 Install pytest with `python -m pip install pytest` and run:
@@ -94,3 +132,49 @@ In the development checkout, you can run focused suites for wake and barge-in be
 ```bash
 python -m pytest tests/test_wake_barge_in_and_latency.py tests/test_dynamic_web_browsing.py tests/test_learning_mode.py
 ```
+
+See [Autonomous task setup and verification](docs/autonomous-assistant.md) for signed-in tab control, trip planning, deployment checks and benchmarks.
+
+### Live screen and camera coaching
+
+Use the Gemini Live voice backend with `GEMINI_API_KEY`. In the FRIDAY terminal,
+type `/watch screen <goal>` or `/watch camera <goal>`. You can also say
+“Friday, watch my screen and help me with [goal]” or “Friday, watch my workbench
+and help me with [goal].” Choose the window or display in the Linux sharing
+picker, or choose a V4L2 camera in the FRIDAY desktop window and check its preview.
+Start the desktop window with `python -m desktop.run` if it isn't open.
+
+The screen is sampled every 1.5 seconds and the camera every 2 seconds.
+FRIDAY sends images for questions and meaningful changes, up to 6 image
+requests per minute and 60 per session by default. Adjust these in `live_coach`
+in `config.yaml`. The desktop shows the active source and image request count.
+Say “Friday, stop watching,” type `/stop-watch`, or click **Stop watching**.
+Use `/ask <question>` or say “without looking, [question]” for text-only help
+during a session.
+
+Linux setup requires PipeWire, a desktop portal backend that provides ScreenCast,
+and GStreamer with `gst-launch-1.0` and the `pipewiresrc`, `v4l2src`, `decodebin`,
+`videorate`, `videoconvert`, and `jpegenc` elements. Install the Python dependencies
+from `requirements.txt`, which includes `dbus-next` on Linux. Camera capture also
+requires permission to open the selected `/dev/video*` device.
+
+### FRIDAY desktop tasks
+
+Gemini Decision 2 uses the request and recent conversation to decide whether
+FRIDAY should answer, use another FRIDAY tool, or operate the desktop. Ask
+naturally in voice or text. For example, “How do I export a PDF?” asks for
+instructions. “Export this page as a PDF” asks FRIDAY to act.
+
+Desktop tasks use a hidden OpenDive runtime with FRIDAY's existing Gemini key
+and `gemini-4-live`. Install the pinned checkout with
+`integrations/opendive/install.sh`. It defaults to
+`${XDG_DATA_HOME:-$HOME/.local/share}/friday/opendive`. Set
+`FRIDAY_OPENDIVE_PATH` to point to a different pinned checkout.
+
+FRIDAY performs routine desktop actions without prompting. It asks before
+potentially dangerous or uncertain actions, including purchases, sending or
+publishing content, changes to security settings, and destructive edits.
+Review details appear in the terminal, and you can approve, refuse, or cancel
+by voice or text. Desktop tasks run without opening a FRIDAY window. Floating
+results appear when explicitly requested. The `/watch` workflow still handles
+live screen and camera coaching.

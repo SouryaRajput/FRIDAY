@@ -21,6 +21,7 @@ try:
 except Exception:
     pyaudio = None
 import struct
+from collections import deque
 try:
     import pvporcupine
 except Exception:
@@ -107,29 +108,41 @@ porcupine = None
 ow_model = None
 FRAME_SIZE = 512
 
-_configured_wake_words = [w.lower().strip() for w in getattr(config.system, "wake_words", ["friday"])]
-if not _configured_wake_words:
-    _configured_wake_words = ["friday"]
+_configured_wake_words = [
+    word.strip().lower() for word in config.system.get("wake_words", []) if word.strip()
+] or ["friday"]
 
-# Build wake variants including prefix additions and phonetic alternatives
-WAKE_VARIANTS = set()
-for w in _configured_wake_words:
-    WAKE_VARIANTS.add(w)
-    if not w.startswith("hey "):
-        WAKE_VARIANTS.add(f"hey {w}")
-    if not w.startswith("ok "):
-        WAKE_VARIANTS.add(f"ok {w}")
-    if not w.startswith("okay "):
-        WAKE_VARIANTS.add(f"okay {w}")
+_wake_phrases = [tuple(word.split()) for word in _configured_wake_words]
+_target_wake_words = set(_configured_wake_words)
 
-if any("friday" in w for w in _configured_wake_words):
-    WAKE_VARIANTS.update({"friday", "hey friday", "fryday", "frieday"})
-if any("jarvis" in w for w in _configured_wake_words):
-    WAKE_VARIANTS.update({"jarvis", "hey jarvis", "jarvish", "javis", "charvis", "chavis"})
-if any("orion" in w for w in _configured_wake_words):
-    WAKE_VARIANTS.update({"orion", "hey orion"})
 
-_target_wake_words = set(_configured_wake_words).union(WAKE_VARIANTS)
+def _recognized_wake(words, *, final=False, early=False):
+    if not words:
+        return False
+    greetings = {"hey", "ok", "okay"}
+    greeting = words[0]["word"] in greetings
+    threshold = 0.95 if early else 0.85
+    if final:
+        threshold = 0.60 if greeting and words[0].get("conf", 0) >= 0.80 else 0.75
+    for phrase in _wake_phrases:
+        start = int(greeting and phrase[0] not in greetings)
+        if early and len(words) <= start + len(phrase):
+            continue
+        match = words[start:start + len(phrase)]
+        if tuple(word["word"] for word in match) == phrase and all(word.get("conf", 0) >= threshold for word in match):
+            return True
+    return False
+
+
+def _tentative_wake(rec):
+    # Only request text from the unfinished lattice. Word alignment on
+    # incomplete speech can discard trailing words and warn on every frame.
+    words = json.loads(rec.PartialResult()).get("partial", "").split()
+    greeting = bool(words and words[0] in ("hey", "ok", "okay"))
+    return any(tuple(words[:len(phrase)]) == phrase or
+               (greeting and tuple(words[1:1 + len(phrase)]) == phrase)
+               for phrase in _wake_phrases)
+
 
 try:
     if ACCESS_KEY and pvporcupine:
@@ -143,13 +156,24 @@ try:
 except Exception:
     porcupine = None
 
+def _new_wake_recognizer():
+    recognizer = vosk.KaldiRecognizer(_vosk_model, config.voice.rate)
+    recognizer.SetWords(True)
+    recognizer.SetPartialWords(False)
+    return recognizer
+
+
 vosk_rec = None
+watch_stop_rec = None
 try:
     import vosk
     vosk.SetLogLevel(-1)
     _vosk_model = vosk.Model(lang="en-us")
-    _grammar_list = list(set(["friday", "hey friday", "[unk]"] + list(_configured_wake_words)))
-    vosk_rec = vosk.KaldiRecognizer(_vosk_model, 16000, json.dumps(_grammar_list))
+    # The keyword grammar can map unrelated speech to its only known words.
+    vosk_rec = _new_wake_recognizer()
+    watch_stop_rec = vosk.KaldiRecognizer(
+        _vosk_model, 16000, json.dumps(["stop", "stop watching", "[unk]"])
+    )
     print(f"[Voice Engine] 🟢 Local Keyword Spotter active: listening for {', '.join(_configured_wake_words)} (100% offline, zero keys).")
 except Exception as e:
     print(f"[Voice Engine] ⚠️ Vosk keyword spotter initialization failed: {e}")
@@ -321,9 +345,54 @@ active_speaker_embedding = None
 # MAIN AUDIO LOOP
 # -----------------------
 
-def listen():
+_CONTINUATIONS = frozenset("""
+    and or for with to because that so but of in at about as if when while from
+    into by then which whose where also plus their my your his our its a an the
+    trying is are was were
+""".split())
 
-    last_wake_time = 0
+
+def pause_budget_ms(preview):
+    """Use ASR punctuation cautiously: Whisper punctuates unfinished clauses."""
+    if not preview:
+        return 1500
+    text = " ".join(preview.lower().replace("’", "'").split())
+    words = text.rstrip(".,!?… ").split()
+    if not words:
+        return 1500
+    if (words[-1] in _CONTINUATIONS or text.endswith(",")
+            or " ".join(words).endswith(("you need to have", "what i mean", "i mean"))):
+        return 2600
+    if text.endswith("?") or words in (["okay"], ["thanks"], ["hello"]):
+        return 480
+    return 800
+
+
+def capture_live_frames(stopped):
+    """Keep draining PortAudio while a decoder or local model is busy."""
+    import queue
+
+    frames = queue.Queue(maxsize=32)
+
+    def capture():
+        while not stopped.is_set():
+            data = audio_stream_manager.read(FRAME_SIZE)
+            if sm.mic_muted:
+                data = bytes(len(data))
+            if frames.full():
+                try:
+                    frames.get_nowait()
+                except queue.Empty:
+                    pass
+            frames.put_nowait((audio_stream_manager.channels, data))
+
+    threading.Thread(target=capture, daemon=True, name="live-capture").start()
+    return frames.get
+
+
+def listen(*, on_audio=None, on_discard=None, on_barge=None, stop_listening=None, on_stop=None, read_frame=None,
+           on_pause=None, on_resume=None):
+    global vosk_rec
 
     audio_buffer = []
     silence_frames = 0
@@ -334,15 +403,37 @@ def listen():
     energy_drop_frames = 0
     
     # Wake detection streak tracking
-    wake_streak = 0
-    sleeping_silence_frames = 0
-    wake_silence_wait = 0
-    wake_elapsed_frames = 0
-    wake_speech_streak = 0
+    candidate_frames = 0
+    candidate_checks = 0
+    short_wake_prefix = False
+    voiced_frames_after_wake = 0
+    voiced_frames = 0
+    preview_sent = False
+    processing_speech_streak = 0
+    speaker_rejected = threading.Event()
+    last_verification_time = time.monotonic()
     
-    # Rate limiter for partial STT (prevent Groq 429s)
-    partial_stt_count = 0
-    MAX_PARTIAL_STT = 5  # Max partial calls per listen() session
+    if on_audio is None:
+        from voice.stt import start_speculative
+
+    early = None
+    stop_armed = False
+    if watch_stop_rec is not None and stop_listening is not None:
+        watch_stop_rec.Reset()
+    last_voice_time = None
+    streamed_frames = 0
+
+    def discard_preview():
+        nonlocal early
+        if early is not None:
+            early.cancel()
+            early = None
+
+    def discard_stream():
+        nonlocal streamed_frames
+        if streamed_frames:
+            on_discard()
+            streamed_frames = 0
 
     # 🔥 NEW: small rolling buffer (pre-roll)
     pre_buffer = []
@@ -350,9 +441,30 @@ def listen():
     # 🔥 NEW: rolling buffer for speaker verification lock (last 2 seconds)
     pre_buffer_for_lock = []
 
+    # A recognizer can report the wake word after the request has already begun.
+    # Keep the current utterance locally until a keyword authorizes sending it.
+    wake_audio = deque(maxlen=math.ceil(config.voice.rate * 30 / FRAME_SIZE))
+    wake_last_voice = None
+    wake_quiet_frames = 0
+    wake_reset_frames = math.ceil(config.voice.rate * 1.2 / FRAME_SIZE)
+
+    def expire_wake_audio():
+        nonlocal wake_last_voice, wake_quiet_frames, candidate_frames, candidate_checks
+        if wake_audio:
+            wake_quiet_frames += 1
+            if wake_quiet_frames >= wake_reset_frames:
+                candidate_frames = 0
+                candidate_checks = 0
+                wake_audio.clear()
+                wake_last_voice = None
+                wake_quiet_frames = 0
+
     while True:
-        channels_to_use = audio_stream_manager.channels
-        pcm = audio_stream_manager.read(FRAME_SIZE)
+        if read_frame is None:
+            channels_to_use = audio_stream_manager.channels
+            pcm = audio_stream_manager.read(FRAME_SIZE)
+        else:
+            channels_to_use, pcm = read_frame()
             
         # --- STEREO DOWNMIX & BEAMFORMING ---
         if channels_to_use == 2:
@@ -377,9 +489,21 @@ def listen():
         # -----------------------
         # If mic is explicitly muted via UI/hardware toggle: drop audio frames and wipe buffers
         if sm.mic_muted:
+            candidate_frames = 0
+            candidate_checks = 0
+            if wake_audio and vosk_rec is not None:
+                vosk_rec.Reset()
+            if stop_armed:
+                watch_stop_rec.Reset()
+                stop_armed = False
+            discard_preview()
+            discard_stream()
             audio_buffer = []
             pre_buffer = []
             pre_buffer_for_lock = []
+            wake_audio.clear()
+            wake_last_voice = None
+            wake_quiet_frames = 0
             speech_started = False
             silence_frames = 0
             energy_drop_frames = 0
@@ -403,11 +527,31 @@ def listen():
 
         # Detect speaking or echo cooldown state for selective barge-in
         mute_cooldown = getattr(config.voice, "mute_duration_after_speech", 0.25)
+        if on_audio is not None:
+            mute_cooldown = min(mute_cooldown, 0.08)
         is_speaking_or_cooldown = (
-            sm.current == AgentState.SPEAKING
+            (on_audio is None and sm.current == AgentState.SPEAKING)
             or getattr(state, "AUDIO_IS_PLAYING", False)
             or (time.time() - getattr(state, "LAST_SPOKEN_TIME", 0) < mute_cooldown)
         )
+
+        if watch_stop_rec is not None and stop_listening is not None and stop_listening():
+            stop_armed = True
+            # Feed silence in place of weak playback audio so the recognizer can endpoint.
+            threshold = 1000 if is_speaking_or_cooldown else config.voice.volume_threshold_rms
+            stop_pcm = pcm_mono if frame_rms_cur >= threshold else bytes(len(pcm_mono))
+            if watch_stop_rec.AcceptWaveform(stop_pcm):
+                command = json.loads(watch_stop_rec.Result()).get("text", "").strip()
+                watch_stop_rec.Reset()
+                if command in {"stop", "stop watching"}:
+                    on_stop()
+                    discard_preview()
+                    discard_stream()
+                    state.WAKE_TRIGGERED = False
+                    return None, None
+        elif stop_armed:
+            watch_stop_rec.Reset()
+            stop_armed = False
 
         # -----------------------
         # 1. HARD ECHO & SELF-SPEECH SUPPRESSION DURING PLAYBACK
@@ -417,7 +561,10 @@ def listen():
         # An intentional user interruption spoken close to the mic produces RMS > 1000.
         # If RMS is below 1000, it is GUARANTEED to be FRIDAY's own voice or ambient room sound:
         # completely drop the frame so FRIDAY NEVER interrupts itself or hears itself!
-        if is_speaking_or_cooldown and frame_rms_cur < 1000:
+        if is_speaking_or_cooldown and frame_rms_cur < 1000 and not state.WAKE_TRIGGERED:
+            expire_wake_audio()
+            discard_preview()
+            discard_stream()
             audio_buffer = []
             speech_started = False
             silence_frames = 0
@@ -429,80 +576,83 @@ def listen():
         # 2. WAKE & BARGE-IN DETECTION (Runs when SLEEPING or during close-mic loud SPEAKING)
         # -----------------------
         wake_detected = False
-        if sm.current == AgentState.SLEEPING or is_speaking_or_cooldown:
-            # Engine A: openWakeWord ONNX acoustic model (if model configured for wake word)
-            # Gold-standard offline wake word spotter with ~0 false alarms on background speech/lectures
-            if ow_model is not None:
+        live_processing = on_audio is not None and sm.current == AgentState.PROCESSING
+        frame_speech = None
+        can_wake = sm.current == AgentState.SLEEPING or is_speaking_or_cooldown or live_processing
+        if can_wake and not state.WAKE_TRIGGERED:
+            frame_speech = vad.is_speech(pcm_mono, config.voice.rate)
+            interrupting = is_speaking_or_cooldown or live_processing
+            wake_volume = 1000 if is_speaking_or_cooldown else config.voice.volume_threshold_rms
+            if frame_speech and (not interrupting or frame_rms_cur >= wake_volume):
+                if not wake_audio:
+                    wake_audio.extend(pre_buffer[-8:-1])
+                wake_last_voice = time.perf_counter()
+                wake_quiet_frames = 0
+            else:
+                expire_wake_audio()
+            if wake_audio:
+                wake_audio.append(pcm_mono)
+
+            if vosk_rec is not None:
+                # Require the configured phrase as the first recognized words.
+                if vosk_rec.AcceptWaveform(pcm_mono):
+                    candidate_frames = 0
+                    wake_detected = _recognized_wake(json.loads(vosk_rec.Result()).get("result", []), final=True)
+                    vosk_rec.Reset()
+                    candidate_checks = 0
+                elif wake_last_voice is not None and not is_speaking_or_cooldown and candidate_checks < 2:
+                    # A text match alone never authorizes sending microphone audio.
+                    # Keep the four-frame fast path. Allow one more check after
+                    # 8 additional frames of context if the first was uncertain.
+                    candidate_frames = candidate_frames + 1 if _tentative_wake(vosk_rec) else 0
+                    if candidate_frames == (4 if candidate_checks == 0 else 12):
+                        candidate_checks += 1
+                        fast_wake = (candidate_checks == 1 and on_audio is not None and not interrupting
+                                     and len(wake_audio) * FRAME_SIZE <= 2 * config.voice.rate)
+                        words = json.loads(vosk_rec.FinalResult()).get("result", [])
+                        wake_detected = _recognized_wake(words, early=fast_wake)
+                        if not wake_detected:
+                            # Restore the utterance so natural endpoint recognition
+                            # still sees every syllable after a rejected check.
+                            vosk_rec = _new_wake_recognizer()
+                            vosk_rec.AcceptWaveform(b"".join(wake_audio))
+            elif ow_model is not None:
                 try:
-                    pred = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
-                    threshold = 0.45 if is_speaking_or_cooldown else 0.35
-                    for k, score in pred.items():
-                        if any(w.replace(" ", "_") in k for w in _target_wake_words) and score >= threshold:
-                            wake_detected = True
-                            ow_model.reset()
-                            break
+                    scores = ow_model.predict(np.array(pcm_unpacked, dtype=np.int16))
+                    wake_detected = any(
+                        any(name.replace(" ", "_") == model for name in _target_wake_words) and score >= 0.60
+                        for model, score in scores.items()
+                    )
                 except Exception:
                     pass
-
-            # Engine B: Porcupine (if key configured and keyword supported)
-            if not wake_detected and porcupine is not None:
-                wake_detected = (porcupine.process(pcm_unpacked) >= 0)
-
-            # Engine C: Vosk streaming recognizer (Runs concurrently for non-American accents & wake words like 'friday')
-            if not wake_detected and vosk_rec is not None:
-                if is_speaking_or_cooldown:
-                    # While speaking, require full completed waveform recognition only (no 60ms partial guesses)
-                    if vosk_rec.AcceptWaveform(pcm_mono):
-                        res = json.loads(vosk_rec.Result())
-                        res_text = res.get("text", "").lower().strip()
-                        res_words = res_text.split()
-                        if any(w in _target_wake_words for w in res_words) or any(res_text.startswith(w) for w in _target_wake_words):
-                            wake_detected = True
-                        vosk_rec.Reset()
-                        wake_streak = 0
-                else:
-                    if vosk_rec.AcceptWaveform(pcm_mono):
-                        res = json.loads(vosk_rec.Result())
-                        res_text = res.get("text", "").lower().strip()
-                        res_words = res_text.split()
-                        if any(w in _target_wake_words for w in res_words) or any(res_text.startswith(w) for w in _target_wake_words):
-                            wake_detected = True
-                        vosk_rec.Reset()
-                        wake_streak = 0
-                    else:
-                        part = json.loads(vosk_rec.PartialResult())
-                        part_text = part.get("partial", "").lower().strip()
-                        part_words = part_text.split()
-                        if any(w in _target_wake_words for w in part_words) or any(part_text.startswith(w) for w in _target_wake_words):
-                            wake_streak += 1
-                            if wake_streak >= 2:
-                                wake_detected = True
-                                vosk_rec.Reset()
-                                wake_streak = 0
-                        else:
-                            wake_streak = 0
-                            if not vad.is_speech(pcm_mono, config.voice.rate):
-                                sleeping_silence_frames += 1
-                                if sleeping_silence_frames >= 20:  # ~640ms pause
-                                    vosk_rec.Reset()
-                                    sleeping_silence_frames = 0
-                            else:
-                                sleeping_silence_frames = 0
+            elif porcupine is not None:
+                wake_detected = porcupine.process(pcm_unpacked) >= 0
         else:
-            wake_streak = 0
-            sleeping_silence_frames = 0
+            candidate_frames = 0
+            candidate_checks = 0
 
         if wake_detected:
-            if time.time() - last_wake_time < 1.0:
-                continue
+            if vosk_rec is not None:
+                # Reset alone retains decoder state after a partial wake. Reuse the
+                # loaded language model with a clean decoder for the next utterance.
+                vosk_rec = _new_wake_recognizer()
+            if ow_model is not None:
+                ow_model.reset()
+            # A recognizer can emit a delayed wake result after the last utterance ended.
+            # Only fresh microphone speech can interrupt an active reply.
+            if wake_last_voice is None:
+                wake_detected = False
 
-            last_wake_time = time.time()
+        if wake_detected:
 
             # Handle Barge-In Interruption if FRIDAY was speaking
-            if is_speaking_or_cooldown:
+            if is_speaking_or_cooldown or live_processing:
                 try:
-                    from voice.tts import stop_speaking
-                    stop_speaking()
+                    if on_barge is None:
+                        from voice.tts import stop_speaking
+                        stop_speaking()
+                    else:
+                        on_barge()
                 except Exception:
                     sm.trigger_interrupt()
                 sm.transition(AgentState.LISTENING)
@@ -517,7 +667,8 @@ def listen():
                         groq_client.models.list()
                 except:
                     pass
-            threading.Thread(target=_warm_llm, daemon=True).start()
+            if on_audio is None:
+                threading.Thread(target=_warm_llm, daemon=True).start()
             
             # COMPUTE SPEAKER EMBEDDING LOCK (Biometric Diarization)
             if _speaker_lock_available and len(pre_buffer_for_lock) > 0:
@@ -540,51 +691,32 @@ def listen():
             state.CURRENT_STREAM_ID += 1
             vad.reset()
 
-            audio_buffer = []
-            speech_started = False
-            silence_frames = 0
+            discard_preview()
+            discard_stream()
+            audio_buffer = list(wake_audio) if wake_audio else pre_buffer[-8:]
+            speech_started = True
+            last_voice_time = wake_last_voice or time.perf_counter()
+            silence_frames = wake_quiet_frames
+            short_wake_prefix = (len(audio_buffer) - wake_quiet_frames) * FRAME_SIZE < config.voice.rate * 0.65
+            voiced_frames_after_wake = 0
             energy_drop_frames = 0
             peak_rms = 0
-            wake_silence_wait = 0
-            wake_elapsed_frames = 0
-            wake_speech_streak = 0
-            listen.abort_current_speech = False
-            listen.early_future = None
+            speaker_rejected = threading.Event()
+            if on_audio is not None:
+                on_audio(b"".join(audio_buffer))
+                streamed_frames = len(audio_buffer)
             continue
 
-        # -----------------------
-        # ECHO & SELF-SPEECH SUPPRESSION
-        # -----------------------
-        # If FRIDAY is speaking or in post-speech cooldown, and NO wake word was detected:
-        # completely drop audio frames and wipe speech buffers so FRIDAY's own voice
-        # never enters the speech buffer.
+        # Discard unauthenticated playback and echo.
         if is_speaking_or_cooldown and not state.WAKE_TRIGGERED:
+            discard_preview()
+            discard_stream()
             audio_buffer = []
             speech_started = False
             silence_frames = 0
             energy_drop_frames = 0
             peak_rms = 0
             continue
-
-        # Robust post-wake turn detection:
-        # After wake word is triggered, determine whether the user is executing a one-shot query
-        # (speaking continuously) OR pausing for an acknowledgment (FRIDAY saying "Yes?").
-        if state.WAKE_TRIGGERED and not speech_started:
-            wake_elapsed_frames += 1
-            if vad.is_speech(pcm_mono, config.voice.rate):
-                wake_speech_streak += 1
-                if wake_speech_streak >= 5:  # ~160ms of continuous query speech
-                    speech_started = True
-                    audio_buffer.extend(pre_buffer)
-            else:
-                wake_speech_streak = 0
-
-            # If user has not launched into a continuous query within ~450ms (14 frames),
-            # acknowledge immediately with "Yes?" and enter active LISTENING mode!
-            if wake_elapsed_frames >= 14 and not speech_started:
-                wake_elapsed_frames = 0
-                wake_speech_streak = 0
-                return None, None
 
         # -----------------------
         # 3. AUTO-SLEEP TIMEOUT
@@ -603,68 +735,75 @@ def listen():
         # If we are sleeping and no wake word was triggered, drop audio
         if sm.current == AgentState.SLEEPING and not state.WAKE_TRIGGERED:
             continue
+        if live_processing and not state.WAKE_TRIGGERED and not speech_started:
+            voiced = frame_rms_cur >= config.voice.volume_threshold_rms and frame_speech
+            processing_speech_streak = processing_speech_streak + 1 if voiced else 0
+            if processing_speech_streak < 4:
+                continue
+            on_barge()
+            sm.transition(AgentState.LISTENING)
+            processing_speech_streak = 0
 
         # -----------------------
         # 5. VAD & VOLUME DETECTION
         # -----------------------
-        # Human natural speech pauses: ~900ms to 1.1s for complete thoughts and breathing.
-        # Speculative STT starts early at frame 9 (~288ms) to ensure zero perceived STT delay.
-        base_eos_frames = 28 if getattr(vad, "is_silero", False) else 30
-        early_stt_frame = 9 if getattr(vad, "is_silero", False) else 10
-
-        # Dynamic Syntactic Extension:
-        # If the user's latest partial transcript ended on a connector word, preposition, or pronoun,
-        # grant +12 frames (~384ms extra pause time, total ~1344ms) so the user is NEVER cut off mid-thought.
-        connector_words = {
-            "and", "or", "for", "with", "to", "because", "that", "like", "so",
-            "but", "dming", "of", "in", "at", "about", "as", "if", "when",
-            "while", "from", "into", "by", "then", "which", "who", "whom",
-            "whose", "where", "also", "plus", "their", "my", "your", "his",
-            "her", "our", "its", "a", "an", "the", "thinking", "selling",
-            "trying", "wanting"
-        }
-        partial_txt = (getattr(listen, "latest_partial_text", "") or "").strip()
-        last_word = partial_txt.rstrip(".,!?").split()[-1].lower() if partial_txt else ""
-        is_connector = (last_word in connector_words) or partial_txt.endswith(",")
-        eos_frames = base_eos_frames + (12 if is_connector else 0)
+        early_stt_frame = 5
+        preview_text = None
+        if early is not None and early.done():
+            try:
+                preview_text = early.result()
+            except Exception:
+                pass
+        # Keep the same sentence-break tolerance on follow-ups as on wake.
+        # With early decoding this interval overlaps the first model response.
+        pause_ms = pause_budget_ms(preview_text) if on_audio is None else config.voice.get("live_endpoint_ms", 800)
+        if on_audio is not None and state.WAKE_TRIGGERED:
+            # A wake request can span several sentences, with a natural pause between them.
+            pause_ms = max(pause_ms, 800)
+            if short_wake_prefix and voiced_frames_after_wake < 5:
+                pause_ms = max(pause_ms, 1450)
+        eos_frames = math.ceil(pause_ms * config.voice.rate / (1000 * FRAME_SIZE))
 
         try:
-            is_speech = vad.is_speech(pcm_mono, config.voice.rate)
+            is_speech = frame_speech
+            if is_speech is None:
+                is_speech = vad.is_speech(pcm_mono, config.voice.rate)
             
-            # Strict RMS volume check only if legacy WebRTC VAD was used
+            # Require a clear onset, then retain quieter syllables WebRTC detects.
             if is_speech and not getattr(vad, "is_silero", False):
-                sum_squares = sum(s*s for s in pcm_unpacked)
-                rms = math.sqrt(sum_squares / len(pcm_unpacked))
-                if rms < config.voice.volume_threshold_rms:
-                    is_speech = False
-                    
+                threshold = config.voice.volume_threshold_rms
+                if speech_started:
+                    threshold *= 0.35
+                is_speech = frame_rms_cur >= threshold
+
         except:
             continue
 
         if is_speech:
 
-            if getattr(listen, "abort_current_speech", False):
+            if state.WAKE_TRIGGERED:
+                voiced_frames_after_wake += 1
+
+            if speaker_rejected.is_set():
                 # We previously determined this is a different speaker. Ignore!
                 continue
 
             if not speech_started:
                 speech_started = True
-                audio_buffer.extend(pre_buffer)
-                listen.last_partial_time = time.time()
-                listen.partial_in_progress = False
-                listen.last_verification_time = time.time()
-                listen.abort_current_speech = False
-                listen.latest_partial_text = None
-                listen.early_future = None
-                listen.early_future_buffer_len = 0
+                voiced_frames = 0
+                audio_buffer.extend(pre_buffer[-17:-1] if on_audio is not None else pre_buffer[:-1])
+                last_verification_time = time.monotonic()
+                speaker_rejected = threading.Event()
 
-            # If the user previously paused (which may have scheduled early_future)
-            # and is now speaking again, invalidate early_future and bump sequence
-            if silence_frames > 0 and getattr(listen, "early_future", None) is not None:
-                listen.early_seq = getattr(listen, "early_seq", 0) + 1
-                listen.early_future = None
-                listen.early_future_buffer_len = 0
-
+            # A transcript from a previous pause cannot cover newly voiced audio.
+            if preview_sent and silence_frames and on_resume:
+                on_resume()
+                streamed_frames = 0
+                preview_sent = False
+                on_pause = None  # Bound speculative uploads to one per utterance.
+            voiced_frames += 1
+            discard_preview()
+            last_voice_time = time.perf_counter()
             silence_frames = 0
             energy_drop_frames = 0  # Reset energy drop counter on speech
             audio_buffer.append(pcm_mono)
@@ -690,160 +829,77 @@ def listen():
             
             # --- REAL-TIME DIARIZATION CHECK ---
             # Every ~1 second of continuous speech, check if it matches our active speaker lock
-            if _speaker_lock_available and active_speaker_embedding is not None and (time.time() - getattr(listen, "last_verification_time", 0)) > 1.0:
-                listen.last_verification_time = time.time()
+            if _speaker_lock_available and active_speaker_embedding is not None and (time.monotonic() - last_verification_time) > 1.0:
+                last_verification_time = time.monotonic()
                 
                 check_data = b"".join(audio_buffer[-30:]) # Last ~1 sec
                 check_np = np.frombuffer(check_data, dtype=np.int16).astype(np.float32) / 32768.0
                 
-                def _verify_speaker(check_audio):
-                    global active_speaker_embedding
+                def _verify_speaker(check_audio, expected, rejected, wake_turn):
                     try:
                         current_emb = speaker_verifier.compute_embedding(check_audio)
-                        sim = speaker_verifier.compute_similarity(active_speaker_embedding, current_emb)
-                        if sim < 0.15 and not getattr(state, "WAKE_TRIGGERED", False):
-                            listen.abort_current_speech = True
+                        if not wake_turn and speaker_verifier.compute_similarity(expected, current_emb) < 0.15:
+                            rejected.set()
                     except:
                         pass
                 
-                threading.Thread(target=_verify_speaker, args=(check_np,), daemon=True).start()
+                threading.Thread(
+                    target=_verify_speaker,
+                    args=(check_np, active_speaker_embedding, speaker_rejected, state.WAKE_TRIGGERED),
+                    daemon=True,
+                ).start()
 
         else:
 
             if speech_started:
-                if getattr(listen, "abort_current_speech", False):
+                if speaker_rejected.is_set():
                     # The speech that ended was from a background source. Erase the buffer.
                     speech_started = False
                     silence_frames = 0
+                    discard_preview()
+                    discard_stream()
                     audio_buffer = []
-                    listen.abort_current_speech = False
+                    speaker_rejected = threading.Event()
                     continue
                     
                 silence_frames += 1
                 audio_buffer.append(pcm_mono)
 
-        # -----------------------
-        # PARTIAL STT STREAMING (rate-limited)
-        # -----------------------
-        if speech_started and partial_stt_count < MAX_PARTIAL_STT and (time.time() - getattr(listen, "last_partial_time", 0)) > 2.0:
-            if len(audio_buffer) * FRAME_SIZE / config.voice.rate > 0.8:
-                if not getattr(listen, "partial_in_progress", False):
-                    listen.last_partial_time = time.time()
-                    listen.partial_in_progress = True
-                    partial_stt_count += 1
-                    
-                    audio_data_partial = b"".join(list(audio_buffer))
-                    
-                    def _do_partial(audio_bytes):
-                        try:
-                            import numpy as np
-                            audio_np_p = (
-                                np.frombuffer(audio_bytes, dtype=np.int16)
-                                .astype(np.float32) / 32768.0
-                            )
-                            from voice.input_groq import transcribe_audio
-                            text = transcribe_audio(audio_np_p)
-                            if text:
-                                listen.latest_partial_text = text
-                            if text and speech_started: # Only send if still speaking
-                                from voice.pipeline import _send_to_ui
-                                _send_to_ui("user_partial", text)
-                        except Exception as e:
-                            pass
-                        finally:
-                            listen.partial_in_progress = False
+        # A wake utterance establishes the speaker lock. Follow-ups with an
+        # active lock stay local until the existing verification accepts them.
+        stream_frames = on_audio is not None and (
+            state.WAKE_TRIGGERED or (active_speaker_embedding is None and voiced_frames >= 5) or streamed_frames
+        )
+        if stream_frames and speech_started and len(audio_buffer) > streamed_frames:
+            on_audio(b"".join(audio_buffer[streamed_frames:]))
+            streamed_frames = len(audio_buffer)
 
-                    threading.Thread(target=_do_partial, args=(audio_data_partial,), daemon=True).start()
+        if (on_pause and on_resume and streamed_frames and not preview_sent and not short_wake_prefix
+                and 0.16 <= silence_frames * FRAME_SIZE / config.voice.rate < pause_ms / 1000):
+            preview_sent = on_pause()
 
-        # -----------------------
-        # EARLY SPECULATIVE STT
-        # -----------------------
-        if speech_started and silence_frames == early_stt_frame:
-            import concurrent.futures
-            if not hasattr(listen, "stt_executor"):
-                listen.stt_executor = concurrent.futures.ThreadPoolExecutor(max_workers=2)
-            if not hasattr(listen, "early_seq"):
-                listen.early_seq = 0
+        if on_audio is None and speech_started and early is None and silence_frames >= early_stt_frame and (silence_frames - early_stt_frame) % 5 == 0:
+            if len(audio_buffer) >= (config.voice.rate * 0.4) / FRAME_SIZE:
+                early = start_speculative(b"".join(audio_buffer))
 
-            listen.early_seq += 1
-            current_seq = listen.early_seq
-            audio_data_early = b"".join(list(audio_buffer))
-            listen.early_future_buffer_len = len(audio_buffer)
-
-            def _early_stt(early_bytes, seq_num):
-                try:
-                    audio_np_early = (
-                        np.frombuffer(early_bytes, dtype=np.int16)
-                        .astype(np.float32) / 32768.0
-                    )
-                    from voice.input_groq import transcribe_audio
-                    res = transcribe_audio(audio_np_early)
-                    return (seq_num, res)
-                except Exception:
-                    return (seq_num, None)
-            
-            listen.early_future = listen.stt_executor.submit(_early_stt, audio_data_early, current_seq)
-
-        # -----------------------
-        # END OF SPEECH
-        # -----------------------
-
-        # Wait for natural end-of-speech silence (~960ms baseline, ~1340ms on connectors)
-        # Speculative STT finishes at ~300ms, so perceived STT latency is near zero.
-        target_eos = eos_frames
-
-        if speech_started and silence_frames >= target_eos:
-            
-            # 🔥 Ignore ultra-short blips (e.g. typing, breathing) < 0.4s (never discard if wake was triggered)
+        if speech_started and silence_frames >= eos_frames:
             if len(audio_buffer) < (config.voice.rate * 0.4) / FRAME_SIZE and not state.WAKE_TRIGGERED:
+                discard_preview()
+                discard_stream()
                 speech_started = False
                 silence_frames = 0
                 energy_drop_frames = 0
                 peak_rms = 0
                 audio_buffer = []
-                listen.early_future = None
                 continue
 
-            audio_data = b"".join(audio_buffer)
-
-            audio_np = (
-                np.frombuffer(audio_data, dtype=np.int16)
-                .astype(np.float32) / 32768.0
-            )
-
             from Core.latency import tracker
-            tracker.mark_end_of_speech()
-
-            # Early STT check: ONLY use early_txt if NO additional speech frames were spoken after early STT was queued
-            early_txt = None
-            if getattr(listen, "early_future", None) is not None:
-                buffered_after_early = len(audio_buffer) - getattr(listen, "early_future_buffer_len", 0)
-                # If only silence frames were added since early_future was scheduled, the transcription is complete!
-                if buffered_after_early <= silence_frames + 2:
-                    try:
-                        ret_seq, ret_txt = listen.early_future.result(timeout=0.6)
-                        if ret_seq == getattr(listen, "early_seq", -1):
-                            early_txt = ret_txt
-                    except Exception:
-                        early_txt = None
-            listen.early_future = None
-            listen.latest_partial_text = None
-
-            return audio_np, early_txt
-
-        # -----------------------
-        # SAFETY TIMEOUT (~30 sec)
-        # -----------------------
+            tracker.mark_end_of_speech(last_voice_time)
+            tracker.mark_checkpoint("VAD Endpoint")
+            return b"".join(audio_buffer), early
 
         if speech_started and len(audio_buffer) > (config.voice.rate * 30) / FRAME_SIZE:
-
-            audio_data = b"".join(audio_buffer)
-
-            audio_np = (
-                np.frombuffer(audio_data, dtype=np.int16)
-                .astype(np.float32) / 32768.0
-            )
-
             from Core.latency import tracker
-            tracker.mark_end_of_speech()
-            return audio_np, None
+            tracker.mark_end_of_speech(last_voice_time)
+            tracker.mark_checkpoint("VAD Endpoint (30s limit)")
+            return b"".join(audio_buffer), early

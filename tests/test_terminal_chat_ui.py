@@ -144,7 +144,7 @@ class TestTerminalChatUI(unittest.TestCase):
         self.assertEqual(len(captured_transcripts), 1)
         res = captured_transcripts[0]
         self.assertTrue(res.startswith("["))
-        self.assertIn("ms]", res)
+        self.assertRegex(res, r"^\[\d+ ms · text ready\]")
         self.assertIn(f"{assistant_name}: Hello, I am Friday.", res)
 
     def test_print_friday_response_full_speech_no_sentence_cutoff(self):

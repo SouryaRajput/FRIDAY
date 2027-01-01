@@ -27,7 +27,7 @@ def clean_response(text: str) -> str:
         cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE)
 
     # 2. Strip markdown headers, list markers, and quotes at line start
-    cleaned = re.sub(r"^[#*\->]+\s*", "", cleaned)
+    cleaned = re.sub(r"^(?:[#*>]|-(?!\d))+\s*", "", cleaned)
 
     # 3. Strip step prefix labels (preserving the actual text that follows)
     for pattern in PREFIX_PATTERNS:

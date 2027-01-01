@@ -314,6 +314,7 @@ class Scheduler:
                     BackgroundManager.submit(
                         name=f"[Scheduled] {job.name}",
                         goal=job.goal,
+                        execution_mode="mission",
                         priority=priority
                     )
 

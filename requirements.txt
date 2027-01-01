@@ -5,10 +5,15 @@ pvporcupine
 pyaudio
 webrtcvad
 soundfile
+kittenml @ git+https://github.com/KittenML/KittenTTS.git@5802f6b956844919ecf210f4e55f4750a6ad7c6f
 
 # AI & LLM APIs
 groq
 requests
+websocket-client
+ytmusicapi
+psutil>=5.9
+urllib3>=2.0
 sentence-transformers
 
 # Environment
@@ -16,8 +21,10 @@ python-dotenv
 
 # Desktop UI & GUI
 PyQt6
+dbus-next; sys_platform == "linux"
 
 # Web Search & OCR
+ddgs
 duckduckgo-search
 beautifulsoup4
 pytesseract
@@ -35,6 +42,9 @@ numpy
 pyqtgraph
 sounddevice
 scipy
+
+# LG webOS TV control
+aiowebostv>=1.1.1,<2; python_version >= "3.12"
 #   Optional pitch backends (auto-detected; the built-in NumPy YIN works without
 #   them). librosa/torchcrepe need numba/llvmlite and may not build everywhere.
 # librosa

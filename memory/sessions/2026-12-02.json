@@ -1,0 +1,72 @@
+[
+  {
+    "role": "user",
+    "content": "what's up?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Hey! Just chilling here, ready to help you out. What\u2019s on your mind?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Nothing much, just working on surprise.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Oh, nice! What\u2019s the surprise?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Working on my project.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Got it. Need a hand with anything specific, or just vibing?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Another thing you need to have",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I'm here. Could you tell me a bit more about what you'd like to do?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "I don't exactly need help.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "<think>\n\n</think>\n\nFair enough. Just keeping you in my loop then.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "What I'm working on is",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I'm here. Could you tell me a bit more about what you'd like to do?",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "What I'm working on is",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "I'm here. Could you tell me a bit more about what you'd like to do?",
+    "topic": "general"
+  }
+]

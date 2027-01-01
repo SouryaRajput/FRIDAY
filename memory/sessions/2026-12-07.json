@@ -1,0 +1,32 @@
+[
+  {
+    "role": "user",
+    "content": "Fred start the home IQ team.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Team-X for homiq is offline. There are 10 open tickets. Noor's run for Check live FRIDAY email draft readiness is success. Zara's run for Verify direct HOMIQ Reel review access is success. Noor's run for Verify direct HOMIQ email draft access is success.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "Friiday, Start the Home IQ Team.",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Team-X for homiq is online. There are 10 open tickets. Noor's run for Check live FRIDAY email draft readiness is success. Zara's run for Verify direct HOMIQ Reel review access is success. Noor's run for Verify direct HOMIQ email draft access is success.",
+    "topic": "general"
+  },
+  {
+    "role": "user",
+    "content": "What is the team doing right now?",
+    "topic": "general"
+  },
+  {
+    "role": "assistant",
+    "content": "Team-X for homiq is online. There are 10 open tickets. Noor's run for Check live FRIDAY email draft readiness is success. Zara's run for Verify direct HOMIQ Reel review access is success. Noor's run for Verify direct HOMIQ email draft access is success.",
+    "topic": "general"
+  }
+]

@@ -1,17 +1,18 @@
+import logging
 import time
 import threading
-import sys
 import re
 
 import voice.state as state
 from voice.audio_engine import listen
-from voice.input_groq import transcribe_audio
+from voice.stt import resolve_transcript, warm_local_model
 from Core.state_machine import sm, AgentState
 from Core.events import bus
 import voice.pipeline  # Initialize event handlers
 import Core.web_searcher  # Preload heavy libraries to eliminate 1000ms import latency
 from Core.config import config
 from voice.terminal_ui import terminal_ui
+from voice.voice_backend import dispatch_watch_message, voice_backend
 
 from agents.scheduler import Scheduler
 from agents.background import BackgroundManager
@@ -27,6 +28,8 @@ def _start_ui_listener():
         def _handle(msg):
             if msg.get("type") == "mute":
                 sm.mic_muted = msg.get("muted", False)
+            elif msg.get("type") in {"watch_stop", "watch_camera", "approval_response"}:
+                dispatch_watch_message(msg)
 
         listener = JsonUDPListener(ENGINE_PORT, _handle)
         listener.start()
@@ -34,11 +37,33 @@ def _start_ui_listener():
         pass
 
 
-def run_voice_service():
+def run_voice_service(headless=False):
+    from agents.team.service import start_team, stop_team
+    from desktop.visuals import broker
+
+    broker.start()
+
+    try:
+        start_team(notify=terminal_ui.print_transcript if not headless else print)
+    except (ValueError, RuntimeError, OSError):
+        logging.getLogger(__name__).exception("Team Mode could not start")
+    try:
+        _run_voice_service(headless)
+    finally:
+        broker.close()
+        stop_team()
+
+
+def _run_voice_service(headless):
     # Start Agentic Infrastructure
     from voice.tts import speak_audio
     BackgroundManager.set_notify_fn(speak_audio)
     scheduler.start()
+    backend = voice_backend()
+    if backend not in {"gemini-live", "legacy"}:
+        raise ValueError(f"Unsupported FRIDAY_VOICE_BACKEND: {backend!r}")
+    if backend == "legacy":
+        threading.Thread(target=warm_local_model, daemon=True, name="stt-warmup").start()
 
     # Preload the semantic cache model to eliminate cold-start latency
     import memory.cache as cache
@@ -57,6 +82,21 @@ def run_voice_service():
     sm.transition(AgentState.SLEEPING)
     _start_ui_listener()
 
+    if backend == "gemini-live":
+        from voice.live_service import run_live_voice
+        run_live_voice(headless, terminal_ui)
+        return
+
+    def _transcribe_turn(audio, speculative):
+        from Core.latency import tracker
+        text, backend = resolve_transcript(audio, speculative)
+        tracker.mark_checkpoint(f"STT ({backend})")
+        if backend == "Unavailable":
+            message = "Speech recognition is unavailable right now. Please try again or type your request."
+            terminal_ui.print_transcript(f"Friday: {message}")
+            speak_audio(message)
+        return text
+
     def _voice_loop():
         while True:
             try:
@@ -71,7 +111,7 @@ def run_voice_service():
                             sm.transition(AgentState.SLEEPING)
 
                 result = listen()
-                audio, early_txt = result if result else (None, None)
+                audio, speculative = result if result else (None, None)
 
                 if audio is None and not state.WAKE_TRIGGERED:
                     continue
@@ -90,10 +130,7 @@ def run_voice_service():
                         sm.transition(AgentState.LISTENING)
                         continue
 
-                    text = early_txt if early_txt else (transcribe_audio(audio) if audio is not None else None)
-
-                    from Core.latency import tracker
-                    tracker.mark_checkpoint("STT Engine")
+                    text = _transcribe_turn(audio, speculative)
 
                     has_words = bool(re.search(r'[a-zA-Z0-9]', text or ""))
                     is_bracketed = (text.startswith("[") and text.endswith("]")) if text else False
@@ -140,10 +177,7 @@ def run_voice_service():
 
                 sm.transition(AgentState.PROCESSING)
 
-                text = early_txt if early_txt else transcribe_audio(audio)
-
-                from Core.latency import tracker
-                tracker.mark_checkpoint("STT Engine")
+                text = _transcribe_turn(audio, speculative)
 
                 has_words = bool(re.search(r'[a-zA-Z0-9]', text or ""))
                 is_bracketed = (text.startswith("[") and text.endswith("]")) if text else False
@@ -183,6 +217,9 @@ def run_voice_service():
         threading.Thread(target=bus.emit, args=("SPEECH_RECOGNIZED", text), daemon=True).start()
 
     try:
-        terminal_ui.run(on_submit=_handle_chat_submit)
+        if headless:
+            voice_thread.join()
+        else:
+            terminal_ui.run(on_submit=_handle_chat_submit)
     except (KeyboardInterrupt, EOFError):
         pass

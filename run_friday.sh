@@ -30,10 +30,15 @@ pkill -f "desktop.run" 2>/dev/null
 
 echo "🎙️ Starting FRIDAY Voice & Terminal Engine..."
 echo "========================================="
-echo "✅ FRIDAY IS FULLY ONLINE (Terminal Mode)!"
-echo "Speak into your mic or type directly in this terminal."
+if [ "${1:-}" = "--headless" ]; then
+    echo "Starting Friday in headless mode."
+    echo "Use python -m agents.team from a separate terminal."
+else
+    echo "✅ FRIDAY IS FULLY ONLINE (Terminal Mode)!"
+    echo "Speak into your mic or type directly in this terminal."
+fi
 echo "Press [Ctrl+C] to gracefully shut down."
 echo "========================================="
 
-# Execute FRIDAY in the foreground so the terminal listener can receive user text
-exec "$PYTHON_EXEC" -m voice.voice_loop
+# Keep the voice service in the foreground and pass through launch options
+exec "$PYTHON_EXEC" -m voice.voice_loop "$@"

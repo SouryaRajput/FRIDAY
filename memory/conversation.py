@@ -3,7 +3,9 @@ import threading
 import datetime
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from tools.summarizer import summarize_conversation
+from memory.live_context import active_chat
 
 lock = threading.Lock()
 
@@ -46,6 +48,8 @@ def _save_meta():
         pass
 
 def load_session():
+    if chat := active_chat.get():
+        return chat.recent()
     if not SESSION_FILE.exists():
         return []
     try:
@@ -56,11 +60,20 @@ def load_session():
         return []
 
 def save_session(history):
-    with open(SESSION_FILE, "w") as f:
-        json.dump(history, f, indent=2)
+    temporary = NamedTemporaryFile(mode="w", dir=SESSION_FILE.parent, delete=False)
+    path = Path(temporary.name)
+    try:
+        with temporary:
+            json.dump(history, temporary, indent=2)
+        path.replace(SESSION_FILE)
+    finally:
+        path.unlink(missing_ok=True)
 
 def reset_session():
     """Clear conversation history and active task metadata."""
+    if chat := active_chat.get():
+        chat.reset()
+        return
     global conversation_summary, active_task_summary
     conversation_summary = ""
     active_task_summary = ""
@@ -120,6 +133,9 @@ Snippet:
         print("[ACTIVE TASK TRACKER ERROR]", e)
 
 def add_user_message(text):
+    if chat := active_chat.get():
+        chat.add("user", text)
+        return
     if not text or not str(text).strip():
         return
     with lock:
@@ -137,6 +153,9 @@ def add_user_message(text):
     trim_history()
 
 def add_assistant_message(text):
+    if chat := active_chat.get():
+        chat.add("assistant", text)
+        return
     if not text or not str(text).strip():
         return
     with lock:
@@ -156,7 +175,25 @@ def add_assistant_message(text):
     threading.Thread(target=_update_active_task_background, daemon=True).start()
     trim_history()
 
+def record_exchange(user_text, assistant_text):
+    """Save a tool exchange together so the next turn sees both sides."""
+    if chat := active_chat.get():
+        chat.add_exchange(user_text, assistant_text)
+        return
+    with lock:
+        history = load_session()
+        topic = extract_topic(user_text)
+        history.extend((
+            {"role": "user", "content": user_text.strip(), "topic": topic},
+            {"role": "assistant", "content": assistant_text.strip(), "topic": topic},
+        ))
+        save_session(history)
+    trim_history()
+
+
 def get_history():
+    if chat := active_chat.get():
+        return chat.history()
     with lock:
         _load_meta()
         history = load_session()
@@ -201,9 +238,9 @@ def _trim_background():
     with lock:
         current_history = load_session()
         
-        if len(current_history) >= n_to_remove:
-            new_history = current_history[n_to_remove:]
-            save_session(new_history)
+        if current_history[:n_to_remove] != to_summarize:
+            return
+        save_session(current_history[n_to_remove:])
             
         if isinstance(new_summary_data, dict) and new_summary_data.get("summary"):
             conversation_summary = new_summary_data["summary"]

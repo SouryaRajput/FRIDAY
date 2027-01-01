@@ -1,0 +1,207 @@
+diff --git a/app/main.js b/app/main.js
+index de43e60..0d8ed98 100644
+--- a/app/main.js
++++ b/app/main.js
+@@ -141,8 +141,10 @@ let systemLocale = "en";
+ let locale = "en";
+ const tr = (text, values) => translate(locale, text, values);
+ let visibility;
++const fridaySocket = process.env.FRIDAY_OPENDIVE_SOCKET;
++let fridayTask;
+ const provider = () =>
+-  config.provider || availableKey(config, providerEnv) || "chatgpt";
++  (fridaySocket ? "gemini" : config.provider) || availableKey(config, providerEnv) || "chatgpt";
+ let auth;
+ async function account(login) {
+   auth?.close("Sign-in cancelled.");
+@@ -754,6 +756,7 @@ const replies = require("./reply-stream")((name, text) => {
+   ui(name, text);
+ });
+ function status(text) {
++  fridayTask?.status(text);
+   visuals?.clearCaption();
+   replies.status(text);
+ }
+@@ -811,6 +814,12 @@ const guard = new Guard({
+   showLabel: mark,
+   read: (fresh = false) => media("frame", fresh ? "next" : undefined),
+   approve: async (proposal) => {
++    if (fridaySocket) {
++      const allowed = await (fridayTask?.approve(proposal) ?? false);
++      if (!allowed && journal.active && !proposal.signal?.aborted)
++        journal.active.denied = true;
++      return allowed;
++    }
+     let keyboard = false;
+     const allowed = await approve(proposal, tr, {
+       locale,
+@@ -1406,6 +1415,7 @@ async function release(forVoice = false, needsTarget = true, workflow = false) {
+     throw Error("Paused · Focus the intended window and try again.");
+ }
+ function watchEscape() {
++  if (fridaySocket) return;
+   if (!globalShortcut.isRegistered("Escape"))
+     globalShortcut.register("Escape", () => {
+       const now = Date.now();
+@@ -1521,6 +1531,7 @@ function stop(message = "", disconnected = false) {
+   sharing.end();
+   if (journal.active?.provider === "mcp") mcpStopped?.();
+   const reason = stopReason(message);
++  fridayTask?.finish(reason, message);
+   const previous =
+     (reason === "Stopped · Action limit" || disconnected === true) &&
+     currentCheckpoint();
+@@ -1613,6 +1624,7 @@ function finish(message, replyProvider, outcome) {
+     : undefined;
+   if (!targetWindow && journal.active?.provider === provider())
+     lastForeground = guard.observedFocus || driver.active?.();
++  fridayTask?.finish(result.status, message, notice);
+   endTask(result.status);
+   guard.reset(numbers.active);
+   visibility?.restore();
+@@ -2096,6 +2108,7 @@ async function executeNative(step, batch, signal, target, desktopReview) {
+         ? workspace.summary(step, target) + "\n" + text
+         : text;
+       if (
++        (!fridaySocket || !readOnlyTool(step)) &&
+         !(await guard.approve({
+           step: { action: "cua", text: description },
+           signal,
+@@ -2380,7 +2393,7 @@ async function execute(steps, localOnly, resolveStep, batch) {
+     };
+     if (a === "visit") {
+       const explicit = localOnly || webCommand(spoken(goal))?.text === s.text;
+-      if (resolveStep || !explicit) await reviewAction(s);
++      if (fridaySocket || resolveStep || !explicit) await reviewAction(s);
+       dispatch();
+       await openWebsite(cua, s.text, signal, (url) => shell.openExternal(url));
+       if (localOnly) return "Website requested · " + new URL(s.text).hostname;
+@@ -2493,6 +2506,7 @@ async function execute(steps, localOnly, resolveStep, batch) {
+       continue;
+     }
+     if (a === "open") {
++      if (fridaySocket) await reviewAction(s);
+       dispatch();
+       await openProgram(s.text, checkFocus);
+       if (!localOnly) await guard.settle(220);
+@@ -2671,7 +2685,7 @@ function connect(guideOnly = guide) {
+     !bound &&
+     config.autoBrowser === true &&
+     !localModel;
+-  const model = modelSettings(config, providerEnv)[mode];
++  const model = fridaySocket ? "gemini-4-live" : modelSettings(config, providerEnv)[mode];
+   const note = config.memories?.[providerScope(mode, model)];
+   const session = createAgent(key, bound?.browser ? temporaryBrowser : cua, {
+     tr,
+@@ -3442,14 +3456,15 @@ async function submit(event, input, previous, inserting = false, reference) {
+   }
+   if (studio.running()) return status(tr("Apps & tools is busy."));
+   if (waylandOnly) return waylandCommand(event, input);
++  const fromFriday = Boolean(fridaySocket && !event);
+   const command =
+-    previous || inserting
++    fromFriday || previous || inserting
+       ? undefined
+       : numberCommand(input, numbers.active, config.language);
+   if (command === undefined) numbers.clear();
+   let step = inserting
+     ? { action: "type", text: input }
+-    : previous
++    : fromFriday || previous
+       ? null
+       : command === undefined
+         ? shortcuts.match(input, config.language)
+@@ -3469,7 +3484,7 @@ async function submit(event, input, previous, inserting = false, reference) {
+     step = null;
+   const target =
+     !previous && !targetWindow && !step && pointTarget(input, config.language);
+-  const saved = !inserting && !previous && !targetWindow && isWorkflow(input);
++  const saved = !fromFriday && !inserting && !previous && !targetWindow && isWorkflow(input);
+   const oneOffGuide =
+     !guide &&
+     !voice &&
+@@ -3615,6 +3630,10 @@ function windowFor(file, options) {
+     },
+     ...options,
+   });
++  if (fridaySocket) {
++    // Keep the offscreen renderer for capture IPC. FRIDAY supplies all task UI.
++    win.show = win.showInactive = win.focus = () => {};
++  }
+   win.setAlwaysOnTop(true, "floating");
+   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+@@ -3805,6 +3824,9 @@ else
+         console.warn("Could not read preferences. Using defaults.");
+       }
+     }
++    if (fridaySocket) {
++      config = { ...config, reviewMode: "all", speakReplies: false };
++    }
+     locale = resolveLocale(config.uiLanguage, systemLocale);
+     session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
+       if (
+@@ -3889,22 +3911,24 @@ else
+     // XWayland only sees keys while one of its own windows has focus, so a
+     // shortcut registered here would look set up and then do nothing.
+     shortcut =
+-      driver.gnome || waylandOnly
++      fridaySocket || driver.gnome || waylandOnly
+         ? tr("Tray only")
+         : globalShortcut.register("Control+Space", toggle)
+           ? "Ctrl + Space"
+           : globalShortcut.register("Alt+Space", toggle)
+             ? "Alt + Space"
+             : tr("Tray only");
+-    talk.enable(!mcpMode && config.holdToTalk === true);
+-    tray = new Tray(
+-      nativeImage
+-        .createFromPath(path.join(__dirname, "../assets/tray.png"))
+-        .resize({ width: 18, height: 18 }),
+-    );
+-    refreshTray();
+-    tray.on("click", show);
+-    if (!waylandOnly && !mcpMode) updates.schedule(config.automaticUpdates);
++    if (!fridaySocket) {
++      talk.enable(!mcpMode && config.holdToTalk === true);
++      tray = new Tray(
++        nativeImage
++          .createFromPath(path.join(__dirname, "../assets/tray.png"))
++          .resize({ width: 18, height: 18 }),
++      );
++      refreshTray();
++      tray.on("click", show);
++      if (!waylandOnly && !mcpMode) updates.schedule(config.automaticUpdates);
++    }
+     // macOS activates the app on its first launch. That must not reveal a
+     // login start; a later Dock click still opens the bar.
+     app.on("activate", () => {
+@@ -3959,13 +3983,26 @@ else
+         require("./mcp-server")
+           .start(mcpDesktop())
+           .catch(() => app.exit(1));
+-      if (mcpMode) bar.showInactive();
++      if (fridaySocket) {
++        fridayTask = require("./friday-bridge.cjs").start(fridaySocket, {
++          submit: (goal) => submit(null, goal),
++          stop,
++          unavailable: () =>
++            waylandOnly ? "This OpenDive session supports scrolling only."
++            : !apiKey() ? "Gemini Live needs GEMINI_API_KEY."
++            : !driver.hypr && !driver.gnome && process.env.XDG_SESSION_TYPE === "wayland"
++              ? "The current Wayland compositor is unavailable for OpenDive control."
++              : busy || voice || reviewing() || preparingBrowser || preferences || studio.running()
++                ? "OpenDive is already busy."
++                : undefined,
++        });
++      } else if (mcpMode) bar.showInactive();
+       else if (!startedAtLogin) visibility.showOnReady(show, voice);
+     }
+     bar.once("ready-to-show", onBarReady);
+     // If the GPU process restarts before the first paint, a hidden surface
+     // may never emit ready-to-show. Map the loaded bar once on Hyprland.
+-    if (driver.hypr) bar.webContents.once("did-finish-load", onBarReady);
++    if (driver.hypr || fridaySocket) bar.webContents.once("did-finish-load", onBarReady);
+     bar.on("closed", () => {
+       preferences?.destroy();
+       cleanup();

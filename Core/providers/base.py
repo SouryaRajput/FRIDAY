@@ -28,7 +28,8 @@ class BaseProvider(ABC):
         messages: List[Dict[str, str]],
         temperature: float = 0.2,
         tools: Optional[List[Dict[str, Any]]] = None,
-        model: Optional[str] = None
+        model: Optional[str] = None,
+        *, timeout: Optional[float] = None, max_output_tokens: Optional[int] = None,
     ) -> ProviderResponse:
         """Execute chat completion synchronously."""
         pass

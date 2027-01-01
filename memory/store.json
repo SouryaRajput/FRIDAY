@@ -1823,6 +1823,366 @@
       "value": "Context tags: smart glasses, hardware validation, Snapdragon XR2, JARVIS interface, sequential testing",
       "timestamp": 1795448482.1068163,
       "importance": 1.0
+    },
+    "User inquired about the cost of Qualcomm SoCs.": {
+      "value": "Context tags: hardware_cost, qualcomm_soc, website_portfolio, unclear_request",
+      "timestamp": 1795528863.6413696,
+      "importance": 1.0
+    },
+    "Assistant provided a price range of $20 to $180 for Qualcomm SoCs.": {
+      "value": "Context tags: hardware_cost, qualcomm_soc, website_portfolio, unclear_request",
+      "timestamp": 1795528864.2440896,
+      "importance": 1.0
+    },
+    "User made an unclear statement ('Ayy, Javan, Serpe, Meere') which was not clarified.": {
+      "value": "Context tags: hardware_cost, qualcomm_soc, website_portfolio, unclear_request",
+      "timestamp": 1795528864.2603219,
+      "importance": 1.0
+    },
+    "User requested general help, and the assistant suggested building a website portfolio.": {
+      "value": "Context tags: hardware_cost, qualcomm_soc, website_portfolio, unclear_request",
+      "timestamp": 1795528864.293701,
+      "importance": 1.0
+    },
+    "User is working on building a website portfolio.": {
+      "value": "Context tags: website portfolio, hardware cost, Qualcomm SoC",
+      "timestamp": 1795791605.917233,
+      "importance": 1.0
+    },
+    "User is inquiring about the cost of Qualcomm SoCs.": {
+      "value": "Context tags: website portfolio, hardware cost, Qualcomm SoC",
+      "timestamp": 1795791605.9899802,
+      "importance": 1.0
+    },
+    "Assistant provided a price range for Qualcomm SoCs: $20 to $180.": {
+      "value": "Context tags: website portfolio, hardware cost, Qualcomm SoC",
+      "timestamp": 1795791606.0142105,
+      "importance": 1.0
+    },
+    "Assistant provided a cost range for Qualcomm SoCs: $20 to $180.": {
+      "value": "Context tags: website portfolio, Qualcomm SoC cost, hardware specifications",
+      "timestamp": 1795791606.034952,
+      "importance": 1.0
+    },
+    "User refers to the assistant as 'Friiday'.": {
+      "value": "Context tags: team_status, HomeIQ, personal_status, data_access",
+      "timestamp": 1796367888.4446096,
+      "importance": 1.0
+    },
+    "User is inquiring about the status of the 'HomeIQ team'.": {
+      "value": "Context tags: team_status, HomeIQ, personal_status, data_access",
+      "timestamp": 1796367888.5581758,
+      "importance": 1.0
+    },
+    "User is also inquiring about their own personal status.": {
+      "value": "Context tags: team_status, HomeIQ, personal_status, data_access",
+      "timestamp": 1796367888.5769055,
+      "importance": 1.0
+    },
+    "Assistant currently lacks access to real-time team dashboards, project management tools, or user calendar/task data.": {
+      "value": "Context tags: team_status, HomeIQ, personal_status, data_access",
+      "timestamp": 1796367888.6290767,
+      "importance": 1.0
+    },
+    "User refers to the assistant as 'Friiday' or 'Fruity'.": {
+      "value": "Context tags: HomeIQ Project Status, Technical Stack, Diet Planning, Muscle Growth, Weight Loss",
+      "timestamp": 1796372272.0527728,
+      "importance": 1.0
+    },
+    "Project name is 'HomeIQ'.": {
+      "value": "Context tags: HomeIQ Project Status, Technical Stack, Diet Planning, Muscle Growth, Weight Loss",
+      "timestamp": 1796372272.132846,
+      "importance": 1.0
+    },
+    "User provided technical keywords for HomeIQ: Tailwind, Git, API.": {
+      "value": "Context tags: HomeIQ Project Status, Technical Stack, Diet Planning, Muscle Growth, Weight Loss",
+      "timestamp": 1796372272.1631796,
+      "importance": 1.0
+    },
+    "Assistant lacks access to HomeIQ internal cycle reports, project history, or real-time dashboards.": {
+      "value": "Context tags: HomeIQ Project Status, Technical Stack, Diet Planning, Muscle Growth, Weight Loss",
+      "timestamp": 1796372272.1763756,
+      "importance": 1.0
+    },
+    "User requested a diet plan targeting both muscle growth and weight loss.": {
+      "value": "Context tags: HomeIQ Project Status, Technical Stack, Diet Planning, Muscle Growth, Weight Loss",
+      "timestamp": 1796372272.22498,
+      "importance": 1.0
+    },
+    "Assistant requires user's current weight, height, and lifting frequency to proceed with the diet plan.": {
+      "value": "Context tags: HomeIQ Project Status, Technical Stack, Diet Planning, Muscle Growth, Weight Loss",
+      "timestamp": 1796372272.2477338,
+      "importance": 1.0
+    },
+    "User is vegetarian": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.259855,
+      "importance": 1.0
+    },
+    "User weight: 77 kg": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.6341143,
+      "importance": 1.0
+    },
+    "User height: 5 feet 8 inches": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.6481915,
+      "importance": 1.0
+    },
+    "User training frequency: 6 days a week": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.6885026,
+      "importance": 1.0
+    },
+    "Dietary target: ~2,200 calories": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.7270954,
+      "importance": 1.0
+    },
+    "Protein target: 150g (acknowledged as challenging for vegetarian diet)": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.7858748,
+      "importance": 1.0
+    },
+    "User prefers/relies on plant-based sources (paneer, lentils, Greek yogurt) over animal proteins like chicken": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.908136,
+      "importance": 1.0
+    },
+    "User is open to using protein supplements (whey/pea) to meet protein goals": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.9273536,
+      "importance": 1.0
+    },
+    "User was AFK and has now returned to the conversation": {
+      "value": "Context tags: HomeIQ Project, Diet Planning, Muscle Growth, Weight Loss, Vegetarian Nutrition",
+      "timestamp": 1796392684.9418852,
+      "importance": 1.0
+    },
+    "The HomeIQ team is led/coordinated by Maya.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466693.002153,
+      "importance": 1.0
+    },
+    "Primary target client is McCone Properties in Dubai.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466695.3072777,
+      "importance": 1.0
+    },
+    "Strategy focuses on organic acquisition and founder-led warm introductions.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466695.3968158,
+      "importance": 1.0
+    },
+    "Strict policy: Zero outbound email; all outreach must be permission-based.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466695.462469,
+      "importance": 1.0
+    },
+    "Content strategy includes LinkedIn posts on 'WhatsApp lead leakage' and practical guides to drive inbound interest.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466695.526155,
+      "importance": 1.0
+    },
+    "Cycle 10 involved mapping decision-makers, developing LinkedIn content, and refining outreach briefs.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466695.6827273,
+      "importance": 1.0
+    },
+    "Cycle 11 is completed, with deliverables including network mapping, a Reel script, a LinkedIn post, and an outreach brief.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466695.8836548,
+      "importance": 1.0
+    },
+    "The team is currently idle, with the next cycle scheduled to start in two minutes.": {
+      "value": "Context tags: HomeIQ Team, Client Acquisition, Dubai Brokerages, McCone Properties, Outreach Strategy, Cycle Management",
+      "timestamp": 1796466695.9629295,
+      "importance": 1.0
+    },
+    "HomeIQ team is currently idle, awaiting the next cycle in two minutes.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.6910763,
+      "importance": 1.0
+    },
+    "Cycle 15 completed 4 tasks: cycle planning, outreach triage, community monitoring, and asset refinement for Driven Properties and Espace.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.8040123,
+      "importance": 1.0
+    },
+    "Cycle 15 had 2 failed tasks due to runtime errors: Cycle 20 Growth Strategy review and general cycle review.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.8221612,
+      "importance": 1.0
+    },
+    "Cycle 15 deliverables: 'Growth Marketer Partner Referral & LinkedIn Distribution Asset Refinement' by Lina and 'Email Handler Outreach Brief & Compliance Review' by Noor.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.8585846,
+      "importance": 1.0
+    },
+    "Two Reel drafts from earlier cycles are pending user review.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.8815129,
+      "importance": 1.0
+    },
+    "HomeIQ strategy targets Dubai brokerages (McCone Properties, Driven Properties, Espace) using organic acquisition, founder-led warm intros, and a strict zero-outbound-email policy.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.905178,
+      "importance": 1.0
+    },
+    "Outreach relies on permission-based methods, LinkedIn content (focusing on WhatsApp lead leakage), and practical guides.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.928118,
+      "importance": 1.0
+    },
+    "User inquired about Qualcomm SoC costs, with a provided range of $20 to $180.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.9548907,
+      "importance": 1.0
+    },
+    "User requested help with building a website portfolio.": {
+      "value": "Context tags: HomeIQ Team Status, Cycle 15 Review, Client Acquisition Strategy, Hardware Cost Inquiry, Website Portfolio",
+      "timestamp": 1796477911.9774995,
+      "importance": 1.0
+    },
+    "User is building an 'EDITH-type' wearable AI interface (inspired by Tony Stark).": {
+      "value": "Context tags: wearable tech, AI integration, hardware design, project planning",
+      "timestamp": 1798197731.0056663,
+      "importance": 1.0
+    },
+    "User already possesses a custom AI engine.": {
+      "value": "Context tags: wearable tech, AI integration, hardware design, project planning",
+      "timestamp": 1798197731.0381143,
+      "importance": 1.0
+    },
+    "Current focus is on hardware integration and frame design (scratch build vs. modification).": {
+      "value": "Context tags: wearable tech, AI integration, hardware design, project planning",
+      "timestamp": 1798197731.0683227,
+      "importance": 1.0
+    },
+    "No specific hardware specs (chip, battery, camera, audio) have been defined yet.": {
+      "value": "Context tags: wearable tech, AI integration, hardware design, project planning",
+      "timestamp": 1798197731.0967274,
+      "importance": 1.0
+    },
+    "Project goal: Build a wearable AI interface similar to 'EDITH' from Iron Man.": {
+      "value": "Context tags: wearable AI, hardware design, ESP32, 3D printing, latency, system architecture",
+      "timestamp": 1798198329.3450952,
+      "importance": 1.0
+    },
+    "AI engine is already developed; current focus is on hardware.": {
+      "value": "Context tags: wearable AI, hardware design, ESP32, 3D printing, latency, system architecture",
+      "timestamp": 1798198329.3803685,
+      "importance": 1.0
+    },
+    "Hardware decision: Build frames from scratch using a 3D printed chassis.": {
+      "value": "Context tags: wearable AI, hardware design, ESP32, 3D printing, latency, system architecture",
+      "timestamp": 1798198329.4237227,
+      "importance": 1.0
+    },
+    "Microcontroller: ESP32 is selected for the device.": {
+      "value": "Context tags: wearable AI, hardware design, ESP32, 3D printing, latency, system architecture",
+      "timestamp": 1798198329.459317,
+      "importance": 1.0
+    },
+    "Processing architecture: Heavy AI processing is offloaded to a connected computer, not run locally on the ESP32.": {
+      "value": "Context tags: wearable AI, hardware design, ESP32, 3D printing, latency, system architecture",
+      "timestamp": 1798198329.49151,
+      "importance": 1.0
+    },
+    "Constraint: User is concerned about latency, estimating 1-3 seconds for the computer-glasses link.": {
+      "value": "Context tags: wearable AI, hardware design, ESP32, 3D printing, latency, system architecture",
+      "timestamp": 1798198329.5402176,
+      "importance": 1.0
+    },
+    "Assistant note: Sub-second delays are generally imperceptible, but user maintains that some latency is unavoidable.": {
+      "value": "Context tags: wearable AI, hardware design, ESP32, 3D printing, latency, system architecture",
+      "timestamp": 1798198329.5737486,
+      "importance": 1.0
+    },
+    "Project is a wearable AI interface (EDITH-style) with a pre-existing AI engine.": {
+      "value": "Context tags: wearable_ai, hardware_prototyping, esp32, latency_optimization, component_sourcing, robu_in",
+      "timestamp": 1798198472.911631,
+      "importance": 1.0
+    },
+    "Hardware is being constructed from scratch using a 3D printed chassis and an ESP32 chip.": {
+      "value": "Context tags: wearable_ai, hardware_prototyping, esp32, latency_optimization, component_sourcing, robu_in",
+      "timestamp": 1798198472.9427102,
+      "importance": 1.0
+    },
+    "Architecture links the ESP32 to a computer to offload heavy AI processing, keeping the wearable lightweight.": {
+      "value": "Context tags: wearable_ai, hardware_prototyping, esp32, latency_optimization, component_sourcing, robu_in",
+      "timestamp": 1798198472.973969,
+      "importance": 1.0
+    },
+    "User constraint: Latency must be below 1,000 milliseconds (1 second).": {
+      "value": "Context tags: wearable_ai, hardware_prototyping, esp32, latency_optimization, component_sourcing, robu_in",
+      "timestamp": 1798198473.003666,
+      "importance": 1.0
+    },
+    "Prototype strategy: Use readily available, off-the-shelf, modular components to allow for quick iteration and cost control.": {
+      "value": "Context tags: wearable_ai, hardware_prototyping, esp32, latency_optimization, component_sourcing, robu_in",
+      "timestamp": 1798198473.0399868,
+      "importance": 1.0
+    },
+    "Primary sourcing platform identified: Robu.in.": {
+      "value": "Context tags: wearable_ai, hardware_prototyping, esp32, latency_optimization, component_sourcing, robu_in",
+      "timestamp": 1798198473.0736415,
+      "importance": 1.0
+    },
+    "Specific components identified for sourcing: ESP32 Dev Board, Arduino Nano, Ultrasonic Sensor HC-SR04, and 0.96 Inch OLED Display.": {
+      "value": "Context tags: wearable_ai, hardware_prototyping, esp32, latency_optimization, component_sourcing, robu_in",
+      "timestamp": 1798198473.1085777,
+      "importance": 1.0
+    },
+    "Project is a lightweight, EDITH-style wearable AI interface.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.6342332,
+      "importance": 1.0
+    },
+    "Hardware chassis is 3D printed.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.6726997,
+      "importance": 1.0
+    },
+    "Primary microcontroller is an ESP32.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.7108657,
+      "importance": 1.0
+    },
+    "Processing is offloaded to a connected computer.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.741037,
+      "importance": 1.0
+    },
+    "Critical constraint: System latency must remain under 1,000 milliseconds.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.782579,
+      "importance": 1.0
+    },
+    "Prototype strategy: Use off-the-shelf, modular components for rapid iteration.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.822706,
+      "importance": 1.0
+    },
+    "Sourcing platform: Robu.in.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.8645968,
+      "importance": 1.0
+    },
+    "Specific components of interest: ESP32 boards, Arduino Nanos, ultrasonic sensors, small OLED displays.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.9046135,
+      "importance": 1.0
+    },
+    "User is experiencing wrist pain from typing and needs ergonomic advice/breaks.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.9407876,
+      "importance": 1.0
+    },
+    "User mentioned 'Telnet' in an unclear context, requiring clarification.": {
+      "value": "Context tags: wearable_ai, esp32, hardware_sourcing, rob_u_in, ergonomics, telnet",
+      "timestamp": 1798198525.98287,
+      "importance": 1.0
     }
   },
   "conversations": {

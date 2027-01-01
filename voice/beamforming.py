@@ -35,7 +35,7 @@ def delay_and_sum(channel1: np.ndarray, channel2: np.ndarray, sample_rate: int) 
     # max_tau = 0.15 / 343.0 = ~0.00043 seconds
     max_tau = 0.0005 
 
-    tau = gcc_phat(channel2, channel1, fs=sample_rate, max_tau=max_tau)
+    tau = gcc_phat(channel1, channel2, fs=sample_rate, max_tau=max_tau)
 
     # Calculate shift in samples
     shift_samples = int(np.round(tau * sample_rate))

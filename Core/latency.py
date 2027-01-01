@@ -9,9 +9,9 @@ class LatencyTracker:
         self._last_matrix: Optional[List[Tuple[str, str, str]]] = None
         self._last_total_ms: Optional[float] = None
 
-    def mark_end_of_speech(self):
-        """Called the exact millisecond silence threshold is reached."""
-        self._start_time = time.perf_counter()
+    def mark_end_of_speech(self, last_voice_time=None):
+        """Start a voice turn at the last voiced frame when available."""
+        self._start_time = time.perf_counter() if last_voice_time is None else last_voice_time
         self._checkpoints.clear()
         self._is_active = True
 
@@ -70,13 +70,15 @@ class LatencyTracker:
     def get_last_total_ms(self) -> Optional[float]:
         return self._last_total_ms
 
+    @property
+    def audio_start_pending(self):
+        return self._is_active and "Total (Audio Start)" not in self._checkpoints
+
     def get_total_latency_ms(self) -> Optional[float]:
         if "Total (Audio Start)" in self._checkpoints and self._start_time is not None:
             return (self._checkpoints["Total (Audio Start)"] - self._start_time) * 1000
-        if self._last_total_ms is not None:
-            return self._last_total_ms
         if self._is_active and self._start_time is not None:
             return (time.perf_counter() - self._start_time) * 1000
-        return None
+        return self._last_total_ms
 
 tracker = LatencyTracker()

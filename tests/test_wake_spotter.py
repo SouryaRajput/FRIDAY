@@ -125,7 +125,7 @@ class WakeSpotterTests(unittest.TestCase):
             self.assertEqual(cleaned, expected_query)
 
     def test_multi_accent_phonetic_wake_spotting(self):
-        from voice.audio_engine import WAKE_VARIANTS, _target_wake_words
+        from voice.audio_engine import _target_wake_words, _recognized_wake
         self.assertIn("friday", _target_wake_words)
         self.assertIn("hey friday", _target_wake_words)
 
@@ -134,12 +134,9 @@ class WakeSpotterTests(unittest.TestCase):
         self.assertNotIn("service", _target_wake_words)
         self.assertNotIn("travis", _target_wake_words)
 
-        # Check phonetic variants
-        phonetic_partials = ["friday", "hey friday", "fryday"]
-        for partial in phonetic_partials:
-            words = partial.split()
-            matched = any(w in _target_wake_words for w in words)
-            self.assertTrue(matched, f"Failed matching {partial}")
+        for phrase in ("friday", "hey friday"):
+            self.assertTrue(_recognized_wake([{"word": w, "conf": 1} for w in phrase.split()]))
+        self.assertFalse(_recognized_wake([{"word": "fryday", "conf": 1}]))
 
     def test_openwakeword_loads_and_detects(self):
         try:

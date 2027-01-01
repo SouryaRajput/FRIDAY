@@ -1,5 +1,7 @@
 import time
 import datetime
+import json
+import os
 import re
 import queue
 import threading
@@ -12,20 +14,27 @@ from Core.workspaces import launch_workspace
 from Core.browser_intents import handle_browser_command
 from Core.screen_capture import capture_screen
 from Core.vision import extract_text, analyze_screen_with_llm
-from Core.action_engine import click_text, type_text, press_key
+from Core.action_engine import click_text, click_visible_label, type_text, press_key
 from Core.agent_executor import execute_action
+from Core.latency import tracker
 
-from voice.tts import speak_audio
+from voice.tts import TTS_ENGINE, speak_audio, stop_speaking
 import voice.state as state
 from voice.response_guard import clean_response
 from voice.acknowledgements import get_ack
-from voice.chunker import chunk_for_speech
+from voice.speech_text import verbalize_quantities
+from voice.voice_backend import capture_task_speech, collecting_task_speech
 
 from memory.behavior import observe
 from Core.events import bus
 from Core.state_machine import sm, AgentState
 
 speech_queue = queue.Queue()
+
+
+def _queue_speech(text):
+    if not capture_task_speech(text):
+        speech_queue.put(text)
 
 
 def _send_to_ui(role: str, text: str):
@@ -39,14 +48,14 @@ def _send_to_ui(role: str, text: str):
 
 def print_friday_response(reply: str):
     """Print Friday transcript response preceded by latency in brackets."""
-    from Core.latency import tracker
-    tracker.end_tracking_and_report()
+    tracker.mark_checkpoint_once("Reply Text Ready")
     total_ms = tracker.get_total_latency_ms()
     from voice.terminal_ui import terminal_ui
     from Core.config import config
     assistant_name = getattr(config.system, "name", "FRIDAY").capitalize()
     if total_ms is not None:
-        terminal_ui.print_transcript(f"[{int(round(total_ms))} ms]\n{assistant_name}: {reply}")
+        timing = "text ready" if tracker.audio_start_pending else "audio submitted"
+        terminal_ui.print_transcript(f"[{int(round(total_ms))} ms · {timing}]\n{assistant_name}: {reply}")
     else:
         terminal_ui.print_transcript(f"{assistant_name}: {reply}")
 
@@ -65,8 +74,9 @@ def clean_for_speech(text):
     text = re.sub(r'[’‘]', "'", text)
     text = re.sub(r'[“”]', '"', text)
     text = re.sub(r'…', '...', text)
-    # Strip remaining non-ASCII (emojis, etc)
-    text = re.sub(r'[^\x00-\x7F]+', '', text)
+    text = re.sub(r'\s+', ' ', text)
+    # Keep the symbols needed to verbalize measurements.
+    text = re.sub(r'[^\x00-\x7F°℃℉−]+', '', text)
     text = re.sub(r'\*', '', text)
     text = re.sub(r'[#_`]', '', text)
     text = re.sub(r'\s+', ' ', text)
@@ -115,89 +125,85 @@ def speech_worker():
 threading.Thread(target=speech_worker, daemon=True, name="speech-worker").start()
 
 
-def speak_stream(stream, is_urgent=False):
+_SENTENCE_END = re.compile(r"""[.!?]+["”’']?(?=\s)""")
+_COMPLETE_WORD = re.compile(r"\S+(?=\s)")
+_UNFINISHED_QUANTITY = re.compile(r"^(?:[+\-−]?[\d.,]+|°)$|/$")
+_PHRASE_LINKS = {
+    "a", "an", "and", "at", "as", "by", "for", "from", "in", "is", "of",
+    "on", "or", "the", "to", "with",
+}
+
+
+def _opening_phrase_end(text):
+    # Take an early phrase made of complete words. A number may still acquire
+    # a separated unit in the next token, even when the number ends in a space.
+    for index, word in enumerate(_COMPLETE_WORD.finditer(text), start=1):
+        token = word.group().lower()
+        if index >= 5 and token not in _PHRASE_LINKS and not _UNFINISHED_QUANTITY.search(token):
+            return word.end()
+    return 0
+
+
+def speak_stream(stream):
     buffer = ""
     full_reply = ""
-    first_token = True
-    spoken_chunks = 0
-    for chunk in stream:
-        if sm.interrupt_flag:
-            break
+    spoken = False
+    continuations = None
+    stream_id = state.CURRENT_STREAM_ID
 
-        if first_token:
-            from Core.latency import tracker
-            tracker.mark_checkpoint_once("LLM (Time To First Token)")
-            first_token = False
+    def interrupted():
+        return sm.interrupt_flag or stream_id != state.CURRENT_STREAM_ID
 
-        full_reply += chunk
-        buffer += chunk
+    def submit(phrase, final=False):
+        nonlocal spoken, continuations
+        cleaned = clean_for_speech(clean_response(phrase))
+        if not cleaned or interrupted():
+            return
+        if phrase.rstrip().endswith(",") and not cleaned.endswith(","):
+            cleaned += ","
+        if continuations is not None:
+            continuations.put(verbalize_quantities(cleaned) + " ")
+        else:
+            if not spoken and not final and TTS_ENGINE == "cartesia" and not collecting_task_speech():
+                continuations = queue.Queue()
+                speak_audio(cleaned, continuations=continuations)
+            else:
+                speak_audio(cleaned)
+        spoken = True
 
-        sm.transition(AgentState.SPEAKING)
+    try:
+        for chunk in stream:
+            if interrupted():
+                break
+            if not full_reply:
+                tracker.mark_checkpoint_once("LLM (Time To First Token)")
+            full_reply += chunk
+            buffer += chunk
+            sm.transition(AgentState.SPEAKING)
 
-        # Fast First Chunk Dispatch (<250ms TTFA):
-        # For the first chunk only, if buffer has >= 3 words and no punctuation yet,
-        # dispatch those initial words immediately to Cartesia so voice plays out loud in <250ms!
-        if spoken_chunks == 0 and not re.search(r'[.!?]\s+|,\s+|—\s*|\.\.\.\s*', buffer):
-            words = buffer.strip().split()
-            if len(words) >= 3:
-                first_phrase = " ".join(words[:3])
-                buffer = " ".join(words[3:])
-                cleaned_first = clean_for_speech(clean_response(first_phrase))
-                if cleaned_first:
-                    if sm.interrupt_flag:
-                        break
-                    from Core.latency import tracker
-                    tracker.mark_checkpoint_once("First TTS Submit")
-                    speak_audio(cleaned_first, pause_ms=0)
-                    spoken_chunks += 1
-
-        while re.search(r'[.!?]\s+|,\s+|—\s*|\.\.\.\s*', buffer):
-            match = re.search(r'[.!?]\s+|,\s+|—\s*|\.\.\.\s*', buffer)
-            punctuation = match.group().strip()
-            sentence = buffer[:match.end()].strip()
-            buffer = buffer[match.end():]
-            cleaned = clean_for_speech(clean_response(sentence))
-
-            if cleaned:
-                pause = 0
-                if '...' in punctuation or '—' in punctuation:
-                    pause = 500
-                elif '?' in punctuation or '!' in punctuation:
-                    pause = 400
-                elif '.' in punctuation:
-                    pause = 350
-                elif ',' in punctuation:
-                    pause = 150
-
-                if is_urgent:
-                    pause = int(pause * 0.3)
-
-                if sm.interrupt_flag:
+            # Give the response guard the whole block if this buffer contains markup.
+            if "<" in buffer or "[" in buffer:
+                continue
+            while buffer:
+                sentence = _SENTENCE_END.search(buffer)
+                end = sentence.end() if sentence else 0
+                if not spoken and TTS_ENGINE in ("cartesia", "kitten"):
+                    opening = _opening_phrase_end(buffer)
+                    if opening and (not end or (TTS_ENGINE == "kitten" and opening < end)):
+                        end = opening
+                if not end:
                     break
-                from Core.latency import tracker
-                tracker.mark_checkpoint_once("First TTS Submit")
-                speak_audio(cleaned, pause_ms=pause)
-                spoken_chunks += 1
+                submit(buffer[:end])
+                buffer = buffer[end:].lstrip()
 
-    if buffer.strip():
-        cleaned = clean_for_speech(clean_response(buffer.strip()))
-        if cleaned:
-            if not sm.interrupt_flag:
-                from Core.latency import tracker
-                tracker.mark_checkpoint_once("First TTS Submit")
-                speak_audio(cleaned, pause_ms=0)
-                spoken_chunks += 1
-
-    # Safety: If full_reply has text but nothing was queued to TTS,
-    # speak the cleaned full reply so dead silence never occurs
-    if spoken_chunks == 0 and full_reply.strip() and not sm.interrupt_flag:
-        fallback_speech = clean_for_speech(clean_response(full_reply))
-        if not fallback_speech:
-            fallback_speech = clean_for_speech(full_reply)
-        if fallback_speech:
-            from Core.latency import tracker
-            tracker.mark_checkpoint_once("First TTS Submit")
-            speak_audio(fallback_speech, pause_ms=0)
+        submit(buffer, final=True)
+        if not spoken and full_reply.strip() and not interrupted():
+            fallback = clean_for_speech(full_reply)
+            if fallback:
+                speak_audio(fallback)
+    finally:
+        if continuations is not None:
+            continuations.put(None)
 
     state.LAST_SPOKEN_TIME = time.time()
     return full_reply
@@ -207,7 +213,128 @@ def speak_stream(stream, is_urgent=False):
 # UNIFIED DUAL-TIER DISPATCHER
 # -----------------------------------------------------------------------------
 
-def handle_speech_recognized(text: str):
+def _handle_screen_request(question, action, target=""):
+    from Core.desktop_turn import BUSY, desktop_turn
+    with desktop_turn() as acquired:
+        if not acquired:
+            return BUSY
+        if action == "scroll":
+            from Core.controls import tab, observe
+            snapshot = observe()
+            if snapshot.startswith("Error:"):
+                return snapshot.removeprefix("Error: ")
+            result = tab("scroll", value=1 if target == "down" else -1)
+            if result == "Scrolled":
+                return f"Scrolled {target}."
+            return result.removeprefix("Error: ")
+        return _screen_response(question, action, target)
+
+
+def _screen_response(question, action, target=""):
+    from Core import screen_reader
+    from Core.controls import click, endpoint
+
+    image_path = None
+    stream_id = state.CURRENT_STREAM_ID
+
+    def cancelled():
+        return sm.interrupt_flag or stream_id != state.CURRENT_STREAM_ID
+
+    try:
+        if action == "click":
+            return click(target, cancelled)
+        whole = screen_reader.full_requested(question)
+        explicit_screen = not whole and screen_reader.visible_screen_request(question)
+        document = screen_reader.browser_content(whole) if not explicit_screen and endpoint().exists() else None
+        complete = False
+        if whole:
+            evidence, complete = screen_reader.article_content(document, cancelled)
+            if not evidence and not document and not endpoint().exists():
+                return "Grant FRIDAY access to the article tab so I can read past the visible screen."
+            if not evidence and document and document.get("pdf"):
+                evidence = document["text"]
+        else:
+            evidence = screen_reader.clean_ocr(document["text"]) if document else ""
+        if not evidence:
+            # Browser PDF viewers and canvas slides may deny DOM access or expose
+            # only their toolbar. Read the same visible page from local pixels.
+            image_path = capture_screen()
+            if not image_path or not os.path.getsize(image_path):
+                return "I couldn't capture the screen. Check that FRIDAY can access your desktop."
+            tracker.mark_checkpoint("Screen Capture")
+            evidence = extract_text(image_path)
+        if cancelled():
+            return ""
+        evidence = screen_reader.clean_ocr(evidence)
+        tracker.mark_checkpoint("Screen OCR")
+        if not evidence or evidence in (
+            "No readable text detected on screen.",
+            "I could not extract any text from the screen.",
+        ):
+            return "I couldn't read the content. Bring the relevant page into view or zoom in."
+        if not whole:
+            evidence = evidence[:14000]
+        prefix = "I could only read the available portion. " if whole and not complete else ""
+        try:
+            reply = screen_reader.answer(question, evidence, whole=whole, complete=complete)
+            if reply:
+                return prefix + reply
+        except Exception as error:
+            print(f"[SCREEN ANALYSIS ERROR] {type(error).__name__}")
+        return prefix + "I could read this text. " + evidence[:500]
+    except OSError as error:
+        print(f"[SCREEN CAPTURE ERROR] {type(error).__name__}")
+        return "I couldn't capture the screen. Check that FRIDAY can access your desktop."
+    finally:
+        if image_path:
+            try:
+                os.unlink(image_path)
+            except OSError:
+                pass
+
+
+def _reply_to_team_turn(text, reply, *, show_user=False):
+    from agents.team.conversation import TerminalDraft
+    from memory.conversation import record_exchange
+
+    if isinstance(reply, TerminalDraft):
+        from voice.terminal_ui import terminal_ui
+        record_exchange(text, reply.summary)
+        terminal_ui.print_transcript(reply.body)
+        sm.transition(AgentState.LISTENING)
+        return
+
+    tracker.mark_checkpoint_once("Reply Text Ready")
+    spoken = clean_for_speech(reply) or reply
+    sentence = _SENTENCE_END.search(spoken) if TTS_ENGINE == "kitten" else None
+    sm.transition(AgentState.SPEAKING)
+    if reply.endswith("?"):
+        sm.set_followup(True)
+    if sentence and sentence.end() <= 115:
+        speak_audio(spoken[:sentence.end()])
+        speak_audio(spoken[sentence.end():].lstrip())
+    else:
+        speak_audio(spoken)
+    if show_user:
+        _send_to_ui("user", text)
+    _send_to_ui("bot", reply)
+    print_friday_response(reply)
+    record_exchange(text, reply)
+
+
+def handle_speech_recognized(text: str, *, follow_lookup=False, desktop_controls=True):
+    from desktop.visuals import broker, scope
+
+    if scope.get() is not None or not text or not broker.enabled:
+        return _handle_speech_recognized(text, follow_lookup=follow_lookup, desktop_controls=desktop_controls)
+    token = scope.set(broker.begin(text))
+    try:
+        return _handle_speech_recognized(text, follow_lookup=follow_lookup, desktop_controls=desktop_controls)
+    finally:
+        scope.reset(token)
+
+
+def _handle_speech_recognized(text: str, *, follow_lookup=False, desktop_controls=True):
     if not text:
         sm.transition(AgentState.LISTENING)
         return
@@ -215,12 +342,87 @@ def handle_speech_recognized(text: str):
     text = text.strip()
     sm.interrupt_flag = False
 
+    from agents.background import BackgroundManager
+    if text.lower().rstrip(".!?") in ("stop","cancel task","stop task"):
+        stop_speaking()
+        for task in BackgroundManager.list_active():
+            BackgroundManager.cancel(task["id"])
+        sm.transition(AgentState.LISTENING)
+        return
+
+    from agents.mission import control, memory_command
+    feedback = control(text, BackgroundManager)
+    if not feedback and text.lower().startswith(("remember ","forget that","show my preferences","what have you remembered")):
+        from memory.conversation import load_session
+        feedback = memory_command(text, load_session())
+    if feedback:
+        _send_to_ui("bot", feedback)
+        print_friday_response(feedback)
+        _queue_speech(feedback)
+        sm.transition(AgentState.LISTENING)
+        return
+
     # Check for urgent stops
     if any(w == text.lower() for w in ["stop", "quiet", "shut up", "pause speech", "be quiet"]):
-        sm.trigger_interrupt()
-        with speech_queue.mutex:
-            speech_queue.queue.clear()
+        stop_speaking()
         sm.transition(AgentState.LISTENING)
+        return
+
+    from desktop import visuals
+    if visual_reply := visuals.handle_command(text):
+        _reply_to_team_turn(text, visual_reply, show_user=True)
+        sm.transition(AgentState.LISTENING)
+        return
+
+    lookup = visuals.lookup_request(text)
+    from Core.news import headline_brief, news_topic, world_news_request
+    if world_news_request(lookup):
+        from voice.terminal_ui import terminal_ui
+
+        spoken, stories = headline_brief(topic=news_topic(lookup))
+        _reply_to_team_turn(text, spoken, show_user=True)
+        if stories:
+            terminal_ui.print_transcript("\n".join(
+                f"{story.source} — {story.title}\n{story.link}" for story in stories
+            ))
+            visuals.broker.publish(visuals.news_cards(stories))
+        return
+
+    from Core.live_data import HOME, kind as live_data_kind, lookup as live_data_lookup
+    if live_data_kind(lookup):
+        from memory.live_context import UserProfile, active_chat
+        from voice.terminal_ui import terminal_ui
+
+        chat = active_chat.get()
+        profile = chat.profile if chat is not None else UserProfile()
+        home = profile.read().get("preferences", {}).get(HOME, "")
+        spoken, source = live_data_lookup(lookup, home)
+        _reply_to_team_turn(text, spoken, show_user=True)
+        if source:
+            terminal_ui.print_transcript(source)
+            from desktop.visuals import Card
+
+            publisher, _, link = source.partition(" — ")
+            topic = live_data_kind(lookup)
+            title = {"weather": "Weather", "bitcoin": "Bitcoin spot price", "nba": "NBA scoreboard"}[topic]
+            reasons = {
+                "weather": "Keep the local weather conditions or forecast visible",
+                "bitcoin": "See the amount and currency alongside the current quote",
+                "nba": "Scan the scores and distinguish live games from completed games",
+            }
+            visual_turn = visuals.scope.get()
+            temperatures = visual_turn.weather if visual_turn and topic == "weather" else ()
+            visuals.broker.publish(
+                [Card(title, reasons[topic], spoken, link, publisher, ranges=temperatures)],
+                display=topic != "bitcoin" or bool(visuals.EXPLICIT.search(text)),
+            )
+        return
+
+    from agents.team.service import handle_voice as handle_team_voice
+    team_reply = handle_team_voice(text)
+    if team_reply is not None:
+        tracker.mark_checkpoint("Local team command")
+        _reply_to_team_turn(text, team_reply, show_user=True)
         return
 
     from agents.background import BackgroundManager
@@ -243,35 +445,78 @@ def handle_speech_recognized(text: str):
     if len(pending) > 1:
         items = []
         for n in pending:
-            res = (n.result[:80] + "...") if n.result and len(n.result) > 80 else (n.result or "completed")
+            res = (n.result[:80] + "...") if n.result and len(n.result) > 80 else (n.result or n.status)
             items.append(f"'{n.name}': {res}")
-        speech_queue.put(f"By the way, here is an update on your background tasks: {'; '.join(items)}.")
+        _queue_speech(f"By the way, here is an update on your background tasks: {'; '.join(items)}.")
     elif len(pending) == 1:
         notif = pending[0]
-        summary = notif.result[:150] if notif.result else "completed"
-        speech_queue.put(f"By the way, regarding {notif.name}, it finished: {summary}")
+        summary = notif.result[:150] if notif.result else notif.status
+        _queue_speech(f"Update on {notif.name}. {summary}")
 
     now = time.time()
 
     # 1. Human-in-the-Loop escalation routing
     if BackgroundManager._waiting_for_input:
+        with BackgroundManager._lock:
+            choices = [req.task_id for req in BackgroundManager._decision_requests.values() if not req.event.is_set()]
+        if len(choices)>1:
+            choice = re.fullmatch(r"(?:task )?(\d+)[,: ]+(.+)",text,re.I)
+            if choice and 1<=int(choice[1])<=len(choices):
+                BackgroundManager.provide_input(choice[2],choices[int(choice[1])-1])
+            else:
+                names = [f"{i}. {(BackgroundManager.get_status(t) or {}).get('name',t)}" for i,t in enumerate(choices,1)]
+                _queue_speech("Which task? Say the number and your answer. "+" ".join(names))
+            sm.transition(AgentState.LISTENING)
+            return
+    if BackgroundManager._waiting_for_input and BackgroundManager.provide_input(text):
         state.LAST_TEXT_TIME = now
-        BackgroundManager.provide_input(text)
+        sm.transition(AgentState.LISTENING)
+        return
+    if BackgroundManager.update_screen_repair(text):
+        state.LAST_TEXT_TIME = now
+        sm.transition(AgentState.LISTENING)
         return
 
     # 2. Debounce
-    if now - state.LAST_TEXT_TIME < state.MIN_TEXT_INTERVAL:
+    if not collecting_task_speech() and now - state.LAST_TEXT_TIME < state.MIN_TEXT_INTERVAL:
         sm.transition(AgentState.LISTENING)
         return
 
     state.LAST_TEXT_TIME = now
     sm.set_followup(False)
 
+    from Core.workstation import ram_question, ram_report, category
+    if ram_question(text):
+        try:
+            reply = ram_report()
+        except (ImportError, OSError, RuntimeError):
+            reply = "I couldn't read this computer's memory statistics."
+        tracker.mark_checkpoint("Local memory snapshot")
+        _reply_to_team_turn(text, reply)
+        return
+    workstation_task = category(text)
+    if workstation_task:
+        speak_audio("On it.")
+        _send_to_ui("bot","On it.")
+        BackgroundManager.submit(name=workstation_task,goal=text,execution_mode="mission")
+        sm.transition(AgentState.LISTENING)
+        return
+
+    from Core.tv_media import media
+    media_reply = media.handle(text)
+    if media_reply is not None:
+        tracker.mark_checkpoint("Media")
+        _queue_speech(media_reply)
+        _send_to_ui("bot", media_reply)
+        print_friday_response(media_reply)
+        sm.transition(AgentState.LISTENING)
+        return
+
     # 2b. Interactive Learning Mode Active Session Interception
     from agents.learning_mode import learning_manager
     if learning_manager.is_active:
         def _learning_speak(msg: str):
-            speech_queue.put(msg)
+            _queue_speech(msg)
             print_friday_response(msg)
             _send_to_ui("bot", msg)
 
@@ -288,18 +533,15 @@ def handle_speech_recognized(text: str):
     from plugins.plugin_manager import check_fast_command
     fast_result = check_fast_command(text)
 
-    from Core.latency import tracker
     tracker.mark_checkpoint("Local Fast Commands")
 
     if fast_result:
         action = fast_result.get("action")
         reply = fast_result.get("reply", "")
         if action == "stop":
-            sm.trigger_interrupt()
-            with speech_queue.mutex:
-                speech_queue.queue.clear()
+            stop_speaking()
         if reply:
-            speech_queue.put(reply)
+            _queue_speech(reply)
             _send_to_ui("bot", reply)
             print_friday_response(reply)
         sm.transition(AgentState.LISTENING)
@@ -312,9 +554,98 @@ def handle_speech_recognized(text: str):
     except Exception:
         conv_context = []
 
+    from Core.desktop_turn import dialogue_reply
+    stream_id = state.CURRENT_STREAM_ID
+    dialogue = dialogue_reply(text, conv_context)
+    if dialogue is not None:
+        if stream_id == state.CURRENT_STREAM_ID and not sm.interrupt_flag:
+            _reply_to_team_turn(text, dialogue)
+        return
+
     from Core.router.hybrid_router import router as hybrid_router
     route_decision = hybrid_router.route(text, context=conv_context)
     tracker.mark_checkpoint("Hybrid Router (<15ms)")
+    if not desktop_controls and (
+        route_decision.fast_path_action in {"open_app", "close_app", "click", "scroll", "repair"}
+        or route_decision.category == "web_navigation"
+    ):
+        _reply_to_team_turn(text, "FRIDAY couldn't confirm this desktop action. Please clarify what you want it to do.")
+        return
+
+
+    team_conversation = route_decision.category in (
+        "conversation", "question", "status_query", "web_search", "task", "coding_project"
+    )
+    if route_decision.mode in ("FAST", "COMPLEX") and (
+        team_conversation or route_decision.fast_path_action == "open_app"
+    ):
+        from agents.team.service import handle_conversation
+        stream_id = state.CURRENT_STREAM_ID
+        team_reply = handle_conversation(text, conv_context)
+        if stream_id != state.CURRENT_STREAM_ID or sm.interrupt_flag:
+            return
+        if team_reply is not None:
+            _reply_to_team_turn(text, team_reply)
+            return
+
+    if follow_lookup and route_decision.mode == "FAST" and route_decision.category in {
+        "conversation", "question", "web_search",
+    }:
+        from Core.live_lookup import public_query
+
+        query = public_query(text)
+        if not query:
+            _reply_to_team_turn(text, "I couldn't identify a public source for that lookup. Tell me what source to check.")
+            sm.transition(AgentState.LISTENING)
+            return
+        route_decision.category = "web_search"
+        route_decision.task_spec = {"search_query": query}
+
+    from agents.runtime import ambiguous_task
+    if ambiguous_task(text,route_decision,conv_context):
+        if stream_id != state.CURRENT_STREAM_ID or sm.interrupt_flag:
+            return
+        route_decision.mode="COMPLEX"
+        route_decision.category="mission"
+        route_decision.task_spec={"goal":text}
+
+    if route_decision.category == "screen":
+        stream_id = state.CURRENT_STREAM_ID
+        sm.transition(AgentState.PROCESSING)
+        if route_decision.fast_path_action != "scroll":
+            speak_audio("Checking that.")
+            _send_to_ui("bot", "Checking that.")
+        if route_decision.fast_path_action == "repair":
+            resume = route_decision.task_spec.get("resume")
+            saved = BackgroundManager.screen_repair_state() if resume else None
+            goal = (saved["turns"][0] if saved else None) if resume else text
+            if goal is None:
+                reply = "There is no stopped screen repair to continue."
+            else:
+                try:
+                    BackgroundManager.submit(
+                        name="screen repair", goal=goal, execution_mode="screen_repair",
+                        **({"resume_state":saved} if saved else {}),
+                    )
+                except Exception as error:
+                    print(f"[SCREEN REPAIR ERROR] {type(error).__name__}")
+                    reply = "I couldn't start checking the screen. Please try again."
+                else:
+                    sm.transition(AgentState.LISTENING)
+                    return
+        else:
+            reply = _handle_screen_request(
+                text, route_decision.fast_path_action, route_decision.task_spec.get("target", ""),
+            )
+        if not sm.interrupt_flag and stream_id == state.CURRENT_STREAM_ID:
+            sm.transition(AgentState.LISTENING)
+            if reply:
+                from memory.conversation import record_exchange
+                record_exchange(text, reply)
+                _queue_speech(clean_for_speech(reply) or reply)
+                print_friday_response(reply)
+                _send_to_ui("bot", reply)
+        return
 
     # ─────────────────────────────────────────────────────────────────────────
     # TIER: LEARNING MODE (Feynman Masterclass with Deep Grounding)
@@ -324,7 +655,7 @@ def handle_speech_recognized(text: str):
         action = route_decision.task_spec.get("action", "start")
 
         def _learning_speak(msg: str):
-            speech_queue.put(msg)
+            _queue_speech(msg)
             print_friday_response(msg)
             _send_to_ui("bot", msg)
 
@@ -358,7 +689,7 @@ def handle_speech_recognized(text: str):
                     response = default_voice_task_manager.get_active_task_status_speech()
             except Exception as e:
                 response = f"Task check error: {e}"
-            speech_queue.put(response)
+            _queue_speech(response)
             _send_to_ui("bot", response)
             print_friday_response(response)
             sm.transition(AgentState.LISTENING)
@@ -382,9 +713,10 @@ def handle_speech_recognized(text: str):
                 else:
                     bridge = "Checking on that now..."
 
-                speech_queue.put(bridge)
-                print_friday_response(bridge)
-                _send_to_ui("bot", bridge)
+                if not collecting_task_speech():
+                    _queue_speech(bridge)
+                    print_friday_response(bridge)
+                    _send_to_ui("bot", bridge)
 
                 from Core.web_searcher import web_search_stream
                 result = web_search_stream(query)
@@ -399,18 +731,28 @@ def handle_speech_recognized(text: str):
             except Exception as e:
                 print(f"[WEB SEARCH ERROR] {e}")
                 reply = "Sorry, I had trouble searching the web."
-                speech_queue.put(reply)
+                _queue_speech(reply)
             finally:
                 sm.pipeline_active = False
 
             if not reply.strip():
                 reply = "I searched online, but couldn't find specific details for that."
-                speech_queue.put(reply)
+                _queue_speech(reply)
                 speech_queue.join()
 
             sm.transition(AgentState.LISTENING)
             print_friday_response(reply)
             _send_to_ui("bot", reply)
+            if reply and (turn := visuals.scope.get()) and turn.sources:
+                cards = turn.sources
+                if visuals.split_requested(text):
+                    visuals.broker.publish(cards)
+                else:
+                    wants_evidence = re.search(r"\b(?:sources|options|research|explain|summari[sz]e|overview|reports?)\b", text, re.I)
+                    visuals.broker.publish([
+                        visuals.Card("Lookup results", "Review the answer and where it came from", reply[:26000]),
+                        *cards[:7],
+                    ], display=bool(visuals.EXPLICIT.search(text) or (len(cards) >= 2 and wants_evidence)))
             return
 
         # C. Lightweight System & Web Navigation Actions (<25ms)
@@ -423,7 +765,7 @@ def handle_speech_recognized(text: str):
                 from Core.browser_intents import handle_browser_command
                 b_res = handle_browser_command(text)
                 if b_res:
-                    speech_queue.put(b_res)
+                    _queue_speech(b_res)
                     print_friday_response(b_res)
                     _send_to_ui("bot", b_res)
                     sm.transition(AgentState.LISTENING)
@@ -434,7 +776,7 @@ def handle_speech_recognized(text: str):
                 import webbrowser
                 webbrowser.open(url)
                 resp = f"Opening {target or 'webpage'}."
-                speech_queue.put(resp)
+                _queue_speech(resp)
                 print_friday_response(resp)
                 _send_to_ui("bot", resp)
                 sm.transition(AgentState.LISTENING)
@@ -447,7 +789,7 @@ def handle_speech_recognized(text: str):
                 results = open_multiple_dynamic(targets)
                 opened = [r["detail"] if r.get("kind") == "app" else r["target"].title() for r in results if r.get("success")]
                 resp = f"Opening {', '.join(opened)}." if opened else f"I couldn't open {', '.join(targets)}."
-                speech_queue.put(resp)
+                _queue_speech(resp)
                 print_friday_response(resp)
                 _send_to_ui("bot", resp)
                 sm.transition(AgentState.LISTENING)
@@ -459,7 +801,7 @@ def handle_speech_recognized(text: str):
                 info = ToolRegistry.execute("system_info")
                 lines = [line.strip() for line in info.splitlines() if "Usage:" in line or "Battery:" in line]
                 spoken_info = f"Current system status: {'. '.join(lines)}." if lines else info
-                speech_queue.put(spoken_info)
+                _queue_speech(spoken_info)
                 print_friday_response(info)
                 _send_to_ui("bot", info)
                 sm.transition(AgentState.LISTENING)
@@ -470,7 +812,7 @@ def handle_speech_recognized(text: str):
                 pattern = target or route_decision.task_spec.get("target") or "*"
                 from agents.tool_registry import ToolRegistry
                 search_res = ToolRegistry.execute("file_search", pattern=pattern)
-                speech_queue.put(search_res)
+                _queue_speech(search_res)
                 print_friday_response(search_res)
                 _send_to_ui("bot", search_res)
                 sm.transition(AgentState.LISTENING)
@@ -486,7 +828,7 @@ def handle_speech_recognized(text: str):
         try:
             from Core.ai import ai_reply_stream
             result = ai_reply_stream(text, is_urgent=is_urgent, mood=mood)
-            raw_reply = speak_stream(result, is_urgent=is_urgent)
+            raw_reply = speak_stream(result)
             reply = clean_response(raw_reply) if raw_reply else ""
             speech_queue.join()
 
@@ -511,7 +853,6 @@ def handle_speech_recognized(text: str):
                 if not reply.strip():
                     reply = "I'm listening. Could you clarify what you'd like to do with that?"
 
-                from voice.tts import speak_audio
                 speak_audio(reply)
                 speech_queue.join()
 
@@ -529,7 +870,7 @@ def handle_speech_recognized(text: str):
                     try:
                         from Core.web_searcher import web_search_stream
                         search_result = web_search_stream(promise_query)
-                        search_raw = speak_stream(search_result, is_urgent=is_urgent)
+                        search_raw = speak_stream(search_result)
                         speech_queue.join()
                         if search_raw:
                             search_clean = clean_response(search_raw)
@@ -541,14 +882,14 @@ def handle_speech_recognized(text: str):
         except Exception as e:
             print(f"[CONVERSATION ERROR] {e}")
             reply = "I ran into a problem responding."
-            speech_queue.put(reply)
+            _queue_speech(reply)
             speech_queue.join()
         finally:
             sm.pipeline_active = False
 
         if not reply.strip():
             reply = "I'm here. How can I help you?"
-            speech_queue.put(reply)
+            _queue_speech(reply)
             speech_queue.join()
 
         sm.transition(AgentState.LISTENING)
@@ -561,13 +902,12 @@ def handle_speech_recognized(text: str):
     # ─────────────────────────────────────────────────────────────────────────
     if route_decision.mode == "COMPLEX":
         goal = route_decision.task_spec.get("goal") or text
-        tokens = set(re.findall(r'\b\w+\b', goal.lower()))
-        is_prd = bool(tokens & {"prd", "spec", "specification", "antigravity"})
-        exec_mode = "prd" if is_prd else "graph"
-        task_name = "PRD Autonomous Execution" if is_prd else "Autonomous Agent Task"
+        is_prd = bool(re.match(r"^(?:please )?(?:execute|run|implement) (?:the )?prd\b", goal, re.I))
+        exec_mode = "prd" if is_prd else "mission"
+        task_name = "PRD Autonomous Execution" if is_prd else (route_decision.fast_path_action or "Autonomous Agent Task")
 
-        ack = "Got it. I'm working on that in the background."
-        speech_queue.put(ack)
+        ack = "On it."
+        speak_audio(ack)
         print_friday_response(ack)
         _send_to_ui("bot", ack)
 
@@ -585,7 +925,7 @@ def handle_speech_recognized(text: str):
     # ─────────────────────────────────────────────────────────────────────────
     # TIER 3: CLARIFY / UNKNOWN
     # ─────────────────────────────────────────────────────────────────────────
-    speech_queue.put("Could you please repeat that?")
+    _queue_speech("Could you please repeat that?")
     print_friday_response("Could you please repeat that?")
     sm.transition(AgentState.LISTENING)
 

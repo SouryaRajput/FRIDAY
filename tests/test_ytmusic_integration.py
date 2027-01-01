@@ -27,10 +27,12 @@ class YTMusicIntegrationTests(unittest.TestCase):
 
     def test_browser_intents_pause_resume_stop(self):
         """Browser intents handle_browser_command must return clean responses for playback controls."""
-        res_pause = handle_browser_command("pause music")
+        with patch.object(ytmusic_player, "_send_mpv_command", return_value=True) as send:
+            res_pause = handle_browser_command("pause music")
+            send.assert_called_with(["set_property", "pause", True])
+            res_stop = handle_browser_command("stop music")
+            send.assert_called_with(["stop"])
         self.assertIn("music", res_pause.lower())
-
-        res_stop = handle_browser_command("stop music")
         self.assertEqual(res_stop, "Music stopped.")
 
     def test_play_search_mock(self):

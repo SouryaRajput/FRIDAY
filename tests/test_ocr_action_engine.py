@@ -53,17 +53,16 @@ class ActionEngineOCRTests(unittest.TestCase):
             self.assertIsNotNone(res)
             self.assertEqual(res["text"], "Getting Started")
 
-    @patch("pyautogui.click")
-    @patch("pyautogui.moveTo")
+    @patch("Core.action_engine.pyautogui")
     @patch("Core.action_engine.extract_text_elements")
-    def test_click_text_success(self, mock_extract, mock_move, mock_click):
+    def test_click_text_success(self, mock_extract, gui):
         mock_extract.return_value = [
             {"text": "Sign In", "center": (250, 150), "bbox": (0.2, 0.2, 0.1, 0.05)}
         ]
         success = click_text("Login", "/tmp/dummy.png", context="Authenticate")
         self.assertTrue(success)
-        mock_move.assert_called_once_with(250, 150, duration=0.25)
-        mock_click.assert_called_once()
+        gui.moveTo.assert_called_once_with(250, 150, duration=0.25)
+        gui.click.assert_called_once()
 
 
 if __name__ == "__main__":

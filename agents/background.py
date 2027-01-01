@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 import os
+import re
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Optional, Callable, Dict, List, Any
@@ -76,7 +77,7 @@ class BackgroundManager:
         cls._notify_fn = fn
 
     @classmethod
-    def request_input(cls, question: str, task_id: Optional[str] = None, timeout: float = 60.0) -> str:
+    def request_input(cls, question: str, task_id: Optional[str] = None, timeout: float = 60.0, *, require_reply: bool = False) -> Optional[str]:
         """
         Request human-in-the-loop decision for a task.
         Pauses the calling thread, speaks the question, and waits for voice input without blocking other tasks.
@@ -116,6 +117,14 @@ class BackgroundManager:
             pass
 
         # Speak the decision question
+        if require_reply:
+            try:
+                from voice.pipeline import _send_to_ui
+                from voice.terminal_ui import terminal_ui
+                terminal_ui.print_transcript(f"Friday: {question}")
+                _send_to_ui("bot", question)
+            except Exception:
+                pass
         if cls._notify_fn:
             cls._notify_fn(question)
         else:
@@ -137,7 +146,7 @@ class BackgroundManager:
             if answered and req.response:
                 response = req.response
             else:
-                response = "The user did not respond. Assume the ideal generic situation and proceed."
+                response = None if require_reply else "The user did not respond. Assume the ideal generic situation and proceed."
 
             # Restore task status to running if still active
             if task_id and task_id in cls._tasks and cls._tasks[task_id].status == "waiting_approval":
@@ -165,18 +174,63 @@ class BackgroundManager:
             if task_id:
                 # Find request for specific task
                 for req in cls._decision_requests.values():
-                    if req.task_id == task_id:
+                    if req.task_id == task_id and not req.event.is_set():
                         target_req = req
                         break
 
             if target_req is None:
-                # Resolve the oldest pending decision request
-                sorted_reqs = sorted(cls._decision_requests.values(), key=lambda r: r.created_at)
-                target_req = sorted_reqs[0]
+                if not task_id and sum(not req.event.is_set() for req in cls._decision_requests.values()) > 1:
+                    # Never apply an unqualified "yes" to the wrong task.
+                    return False
+                if task_id:
+                    return False
+                target_req = min(
+                    (req for req in cls._decision_requests.values() if not req.event.is_set()),
+                    key=lambda req: req.created_at, default=None,
+                )
+                if target_req is None:
+                    return False
 
             target_req.response = text
             target_req.event.set()
             return True
+
+    @classmethod
+    def update_screen_repair(cls, text: str) -> bool:
+        """Route an unsolicited correction to the one active screen repair."""
+        if not re.search(
+            r"\b(?:still (?:down|up|broken|failing|working)|(?:is|are|was|were) not "
+            r"(?:down|crashed|running|working)|(?:is|it's|is actually) (?:up|down|running)|"
+            r"same error|(?:i|we)(?:'ve| have)? (?:logged|signed) in)\b", text, re.I
+        ):
+            return False
+        with cls._lock:
+            active = [
+                task for task in cls._tasks.values()
+                if task.execution_mode == "screen_repair" and task.status == "running" and task._agent
+            ]
+            if len(active) != 1:
+                return False
+            active[0]._agent.add_user_update(text)
+            return True
+
+    @classmethod
+    def screen_repair_state(cls):
+        from agents.mission import store
+        with cls._lock:
+            tasks = [task for task in cls._tasks.values() if task.execution_mode=="screen_repair"]
+            latest = max(tasks, key=lambda task: task.created_at, default=None)
+            if latest and latest.status not in ("failed","cancelled"):
+                return None
+            task_id=latest.id if latest else store("latest_repair") or store("latest")
+        saved=store("job:"+task_id) if task_id else None
+        if saved and saved.get("kind")=="screen_repair" and saved.get("step")!="Verified":
+            return saved
+
+    @classmethod
+    def screen_repair_resume_goal(cls) -> Optional[str]:
+        saved = cls.screen_repair_state()
+        return saved["turns"][0] if saved else None
 
     @classmethod
     def submit(
@@ -185,15 +239,23 @@ class BackgroundManager:
         goal: str,
         priority: str = "normal",
         execution_mode: str = "graph",
-        task_id: Optional[str] = None
+        task_id: Optional[str] = None, resume_state=None, *, profile=None
     ) -> str:
         """Submit a goal for background execution. Returns task_id."""
         if not goal.strip():
             raise ValueError("Background task goal cannot be empty.")
         if priority not in ("urgent", "normal"):
             raise ValueError("Background task priority must be 'urgent' or 'normal'.")
-        if execution_mode not in ("graph", "react", "deep_research", "prd"):
-            raise ValueError("Execution mode must be 'graph', 'react', 'deep_research', or 'prd'.")
+        if execution_mode not in ("graph", "react", "deep_research", "prd", "screen_repair", "mission"):
+            raise ValueError(f"Unknown execution mode: {execution_mode}")
+
+        from desktop import visuals
+
+        visual_turn = visuals.scope.get()
+        from memory.live_context import active_chat
+        chat = active_chat.get()
+        generation = chat.generation if chat else None
+        chat_context = chat.context() if chat else None
 
         tid = task_id or str(uuid.uuid4())[:8]
 
@@ -239,7 +301,18 @@ class BackgroundManager:
                     with cls._lock:
                         task._agent = agent_ref
 
-                if task.execution_mode == "graph":
+                if task.execution_mode in ("mission","screen_repair","deep_research","react"):
+                    from agents.mission import Mission
+                    agent = Mission(task.goal, lambda q: cls.request_input(
+                        q, task_id=task.id, timeout=240, require_reply=True
+                    ), cls._notify_fn, task.id, resume_state,
+                        profile=profile or {"screen_repair":"screen_repair","deep_research":"research"}.get(task.execution_mode),
+                        chat_context=chat_context)
+                    _link_agent(agent)
+                    if task.status == "cancelled":
+                        return
+                    result = agent.run()
+                elif task.execution_mode == "graph":
                     from agents.task_graph import execute_goal_as_graph
                     result = execute_goal_as_graph(
                         goal=task.goal,
@@ -247,9 +320,6 @@ class BackgroundManager:
                         ask_fn=lambda q: cls.request_input(q, task_id=task.id),
                         on_graph_created=_link_agent
                     )
-                elif task.execution_mode == "deep_research":
-                    from agents.deep_research import execute_deep_research
-                    result = execute_deep_research(goal=task.goal, speak_fn=cls._notify_fn)
                 elif task.execution_mode == "prd":
                     from agents.prd_executor import PRDExecutor
                     executor = PRDExecutor()
@@ -259,18 +329,6 @@ class BackgroundManager:
                         speak_fn=cls._notify_fn
                     )
                     result = f"PRD execution finished with status {res_dict['status']}. Report saved to {res_dict['report_path']}"
-                else:
-                    from agents.autonomous import AgentLoop
-                    agent = AgentLoop(
-                        goal=task.goal,
-                        max_steps=20,
-                        speak_fn=cls._notify_fn,
-                        ask_fn=lambda q: cls.request_input(q, task_id=task.id)
-                    )
-                    with cls._lock:
-                        task._agent = agent
-                    result = agent.run()
-
                 with cls._lock:
                     if task.status == "cancelled":
                         try:
@@ -280,17 +338,19 @@ class BackgroundManager:
                             pass
                         return
                     task.result = result
-                    task.status = "done"
+                    unverified = task.execution_mode in ("mission","screen_repair","deep_research","react") and agent.state["step"] != "Verified"
+                    task.status = "failed" if unverified else "done"
                     task.completed_at = time.time()
 
                 try:
                     from Core.storage import default_task_store
-                    default_task_store.update_task_status(task.id, "done")
+                    default_task_store.update_task_status(task.id, task.status)
                 except Exception:
                     pass
 
                 elapsed = task.completed_at - task.created_at
-                print(f"[BG] Task '{task.name}' ({task.id}) completed in {elapsed:.1f}s.")
+                outcome = "completed" if task.status == "done" else "stopped"
+                print(f"[BG] Task '{task.name}' ({task.id}) {outcome} in {elapsed:.1f}s.")
 
             except Exception as e:
                 with cls._lock:
@@ -320,7 +380,15 @@ class BackgroundManager:
                 except Exception:
                     pass
 
-            cls._deliver_notification(task)
+            if task.status == "done" and task._agent and visual_turn is not None:
+                cards = getattr(task._agent, "visual_cards", ())
+                if cards:
+                    visuals.broker.publish(cards, turn=visual_turn)
+            token = active_chat.set(chat)
+            try:
+                cls._deliver_notification(task, remember=chat is None or chat.generation == generation)
+            finally:
+                active_chat.reset(token)
 
         with cls._lock:
             cls._prune_completed_locked()
@@ -330,13 +398,22 @@ class BackgroundManager:
         return tid
 
     @classmethod
-    def _deliver_notification(cls, task: BackgroundTask):
+    def _deliver_notification(cls, task: BackgroundTask, *, remember=True):
         """Handle notification delivery: proactively notify user via voice & terminal."""
         if task.status == "cancelled":
             return
 
+        if remember and task.execution_mode in ("screen_repair","mission","react","deep_research") and task.result:
+            try:
+                from memory.conversation import record_exchange
+                record_exchange(task.goal, task.result)
+            except Exception:
+                pass
+
         # Prepare executive summary for voice & UI
-        if task.status == "done":
+        if task.execution_mode in ("screen_repair","mission","deep_research","react"):
+            speech_text = task.result or "The task stopped without a result."
+        elif task.status == "done":
             summary = task.result[:250] if task.result else "The task finished successfully."
             speech_text = f"I've finished your background task, {task.name}. {summary}"
         else:
@@ -353,6 +430,10 @@ class BackgroundManager:
 
         if cls._notify_fn:
             try:
+                if task.execution_mode in ("mission","screen_repair","deep_research","react"):
+                    from voice.pipeline import _send_to_ui
+                    _send_to_ui("bot", speech_text)
+                    speech_text = speech_text.splitlines()[0][:350]
                 cls._notify_fn(speech_text)
             except Exception as e:
                 print(f"[BG NOTIFY ERROR] {e}")
@@ -453,6 +534,9 @@ class BackgroundManager:
                 return False
             if task._agent and hasattr(task._agent, "cancelled"):
                 task._agent.cancelled = True
+            for pending in cls._decision_requests.values():
+                if pending.task_id == task_id:
+                    pending.event.set()
             if task._future:
                 task._future.cancel()
             task.status = "cancelled"

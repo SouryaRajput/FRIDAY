@@ -63,14 +63,8 @@ class YTMusicEngine:
             try:
                 self.ytm = ytmusicapi.YTMusic(str(found_auth))
                 self.auth_file = found_auth
-                # Verify authenticated call
-                try:
-                    liked = self.ytm.get_liked_songs(limit=1)
-                    self.is_premium = True
-                    print(f"[YouTube Music] 👑 YouTube Music Premium active ({found_auth.name}).")
-                except Exception:
-                    self.is_premium = True
-                    print(f"[YouTube Music] 🟢 Authenticated session loaded ({found_auth.name}).")
+                self.is_premium = True
+                print(f"[YouTube Music] 🟢 Authenticated session loaded ({found_auth.name}).")
                 return
             except Exception as e:
                 print(f"[YouTube Music] ⚠️ Failed loading credentials from {found_auth}: {e}")
@@ -202,8 +196,9 @@ class YTMusicEngine:
         # Browser mode
         if in_browser:
             import webbrowser
-            webbrowser.open(url)
-            return f"Playing '{title}' by {artist_str} in YouTube Music browser."
+            if not webbrowser.open(url):
+                return f"I found '{title}' by {artist_str}, but couldn't open YouTube Music."
+            return f"Opened '{title}' by {artist_str} in YouTube Music."
 
         # Headless background MPV mode
         self._ensure_mpv()
